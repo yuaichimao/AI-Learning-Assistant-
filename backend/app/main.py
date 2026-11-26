@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api import auth
 from app.core.errors import AppError
 from app.core.config import get_settings
 
@@ -48,3 +49,6 @@ async def unhandled_error_handler(request: Request, exc: Exception):
 def health():
     return {"status": "ok", "app": get_settings().app_name}
 
+
+for module in (auth):
+    app.include_router(module.router)
