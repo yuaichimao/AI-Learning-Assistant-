@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -5,12 +6,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api import auth
+from app.api import auth, courses
+from app.core.bootstrap import init_db
 from app.core.errors import AppError
 from app.core.config import get_settings
 
 
-app = FastAPI(title="AI课程学习助手与学习路径推荐系统", version="1.0.0")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title="AI课程学习助手与学习路径推荐系统", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -50,5 +58,5 @@ def health():
     return {"status": "ok", "app": get_settings().app_name}
 
 
-for module in (auth):
+for module in (auth, courses):
     app.include_router(module.router)
