@@ -1,0 +1,161 @@
+import os
+import uuid
+
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.errors import AppError
+from app.models import (
+    AuditRecord,
+    Chapter,
+    Course,
+    CourseResource,
+    KnowledgePoint,
+    ResourceKnowledgePoint,
+    User,
+)
+from app.services import qa_service
+
+ALLOWED_EXT = {"pdf", "docx", "txt", "md"}
+
+
+def create_resource(
+    db: Session,
+    teacher: User,
+    title: str,
+    chapter_id: str,
+    file_name: str | None,
+    file_bytes: bytes | None,
+    content: str,
+    knowledge_point_ids: list[str],
+) -> CourseResource:
+    if not title.strip():
+        raise AppError("资源标题不能为空", 400)
+    chapter = db.get(Chapter, chapter_id)
+    if not chapter:
+        raise AppError("章节不存在", 404)
+
+    settings = get_settings()
+    ext = (file_name.rsplit(".", 1)[-1].lower() if file_name and "." in file_name else "txt")
+    if ext not in ALLOWED_EXT:
+        raise AppError("仅支持 pdf、docx、txt、md 格式", 400)
+
+    data = file_bytes or b""
+    if len(data) > settings.max_upload_mb * 1024 * 1024:
+        raise AppError(f"文件超过 {settings.max_upload_mb}MB 限制", 400)
+
+    if ext in {"txt", "md"} and data:
+        content = data.decode("utf-8", errors="ignore")
+    if not (content or "").strip():
+        raise AppError("资源正文不能为空", 400)
+
+    os.makedirs(settings.upload_dir, exist_ok=True)
+    stored = f"{uuid.uuid4().hex}.{ext}"
+    path = os.path.join(settings.upload_dir, stored)
+    if data:
+        with open(path, "wb") as fh:
+            fh.write(data)
+
+    resource = CourseResource(
+        id=f"r_{uuid.uuid4().hex[:10]}",
+        chapter_id=chapter_id,
+        teacher_id=teacher.id,
+        title=title.strip(),
+        file_type=ext,
+        file_size=len(data),
+        file_path=path,
+        content=content,
+        status="pending",
+        index_status="not_indexed",
+    )
+    db.add(resource)
+    db.flush()
+    for kp_id in dict.fromkeys(knowledge_point_ids):
+        db.add(ResourceKnowledgePoint(resource_id=resource.id, knowledge_point_id=kp_id))
+    db.commit()
+    db.refresh(resource)
+    return resource
+
+
+def audit_resource(db: Session, admin: User, resource_id: str, result: str, remark: str = "") -> dict:
+    resource = db.get(CourseResource, resource_id)
+    if not resource:
+        raise AppError("资源不存在", 404)
+    if result not in {"approved", "rejected"}:
+        raise AppError("审核结果仅支持 approved 或 rejected", 400)
+    resource.status = result
+    db.add(AuditRecord(
+        id=f"a_{uuid.uuid4().hex[:10]}",
+        admin_id=admin.id,
+        target_type="resource",
+        target_id=resource_id,
+        result=result,
+        remark=remark,
+    ))
+    db.commit()
+    sync = None
+    if result == "approved":
+        sync = qa_service.sync_resource(db, resource)
+        db.refresh(resource)
+    return {
+        "resourceId": resource.id,
+        "status": resource.status,
+        "indexStatus": resource.index_status,
+        "kbVersion": resource.kb_version,
+        "sync": sync,
+    }
+
+
+def serialize_resource(db: Session, r: CourseResource, with_content: bool = False) -> dict:
+    chapter = db.get(Chapter, r.chapter_id)
+    course = db.get(Course, chapter.course_id) if chapter else None
+    data = {
+        "id": r.id,
+        "title": r.title,
+        "courseId": course.id if course else "",
+        "courseName": course.name if course else "",
+        "chapterId": r.chapter_id,
+        "chapterTitle": chapter.title if chapter else "",
+        "fileType": r.file_type,
+        "fileSize": r.file_size,
+        "status": r.status,
+        "indexStatus": r.index_status,
+        "kbVersion": r.kb_version,
+        "summary": (r.content or "")[:100],
+    }
+    if with_content:
+        data["content"] = r.content or ""
+        kp_ids = [x.knowledge_point_id for x in db.query(ResourceKnowledgePoint).filter(ResourceKnowledgePoint.resource_id == r.id).all()]
+        kps = db.query(KnowledgePoint).filter(KnowledgePoint.id.in_(kp_ids)).all() if kp_ids else []
+        data["knowledgePoints"] = [{"id": k.id, "name": k.name} for k in kps]
+    return data
+
+
+def list_library(db: Session, course_id: str | None = None, keyword: str = "") -> list[dict]:
+    rows = db.query(CourseResource).filter(CourseResource.status == "approved").order_by(CourseResource.created_at.desc()).all()
+    if course_id:
+        chapter_ids = {c.id for c in db.query(Chapter).filter(Chapter.course_id == course_id).all()}
+        rows = [r for r in rows if r.chapter_id in chapter_ids]
+    kw = (keyword or "").strip().lower()
+    if kw:
+        rows = [r for r in rows if kw in r.title.lower() or kw in (r.content or "").lower()]
+    return [serialize_resource(db, r) for r in rows]
+
+
+def get_resource_detail(db: Session, resource_id: str, user: User) -> dict:
+    r = db.get(CourseResource, resource_id)
+    if not r:
+        raise AppError("资源不存在", 404)
+    if r.status != "approved" and not (user.role == "admin" or (user.role == "teacher" and r.teacher_id == user.id)):
+        raise AppError("资源不存在", 404)
+    return serialize_resource(db, r, with_content=True)
+
+
+def list_teacher_resources(db: Session, teacher: User) -> list[dict]:
+    rows = db.query(CourseResource).filter(CourseResource.teacher_id == teacher.id).order_by(CourseResource.created_at.desc()).all()
+    return [serialize_resource(db, r) for r in rows]
+
+
+def list_all_resources(db: Session) -> list[dict]:
+    rows = db.query(CourseResource).order_by(CourseResource.created_at.desc()).all()
+    return [serialize_resource(db, r) for r in rows]
