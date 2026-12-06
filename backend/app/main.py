@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api import auth, courses, qa
+from app.api import auth, courses, qa, recommend
 from app.core.bootstrap import init_db
 from app.core.errors import AppError
 from app.core.config import get_settings
@@ -58,5 +58,5 @@ def health():
     return {"status": "ok", "app": get_settings().app_name}
 
 
-for module in (auth, courses, qa):
+for module in (auth, courses, qa, recommend):
     app.include_router(module.router)
