@@ -1,12 +1,14 @@
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api import auth, courses, qa, recommend, resources, admin, statistics, favorites
+from app.api import admin, auth, courses, favorites, qa, recommend, resources, statistics
 from app.core.bootstrap import init_db
 from app.core.errors import AppError
 from app.core.config import get_settings
@@ -60,3 +62,7 @@ def health():
 
 for module in (auth, courses, qa, recommend, resources, admin, statistics, favorites):
     app.include_router(module.router)
+
+_DIST = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "dist"))
+if os.path.isdir(_DIST):
+    app.mount("/", StaticFiles(directory=_DIST, html=True), name="web")
