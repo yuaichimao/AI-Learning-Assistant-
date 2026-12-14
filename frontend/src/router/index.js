@@ -1,0 +1,23 @@
+import { createRouter, createWebHashHistory } from 'vue-router'
+
+import Login from '../views/Login.vue'
+
+const routes = [
+  { path: '/login', component: Login, meta: { public: true } },
+  { path: '/', redirect: '/login' }
+]
+
+const router = createRouter({ history: createWebHashHistory(), routes })
+
+router.beforeEach((to) => {
+  const token = localStorage.getItem('token')
+  const role = localStorage.getItem('role')
+  if (to.meta.public) return true
+  if (!token) return '/login'
+  if (to.meta.roles && !to.meta.roles.includes(role)) {
+    return role === 'admin' ? '/admin' : role === 'teacher' ? '/teacher' : '/qa'
+  }
+  return true
+})
+
+export default router
