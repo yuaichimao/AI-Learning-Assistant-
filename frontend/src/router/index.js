@@ -1,9 +1,11 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 
 import Login from '../views/Login.vue'
+import QA from '../views/QA.vue'
 
 const routes = [
   { path: '/login', component: Login, meta: { public: true } },
+  { path: '/qa', component: QA, meta: { roles: ['student'] } },
   { path: '/', redirect: '/login' }
 ]
 
