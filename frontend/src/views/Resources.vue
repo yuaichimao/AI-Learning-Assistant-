@@ -1,0 +1,100 @@
+<template>
+  <div class="card">
+    <div class="head-row">
+      <div>
+        <h2>课程资料库</h2>
+        <p class="hint">可查看全部课程已审核资料，支持按课程筛选和关键词搜索。</p>
+      </div>
+      <span class="tag">共 {{ resources.length }} 份资料</span>
+    </div>
+
+    <div class="row">
+      <select v-model="courseId" style="width: 210px" @change="load">
+        <option value="">全部课程</option>
+        <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}</option>
+      </select>
+      <input v-model="keyword" placeholder="输入标题或正文关键词" style="flex:1; min-width:200px" @keyup.enter="load" />
+      <button class="primary" @click="load">搜索</button>
+    </div>
+    <p class="msg">{{ error }}</p>
+
+    <div v-if="!resources.length" class="empty-box">没有找到匹配的课程资料</div>
+    <div v-for="r in resources" :key="r.id" class="resource-item">
+      <div class="res-main">
+        <div class="res-title-row">
+          <strong>{{ r.title }}</strong>
+          <span class="tag">{{ r.courseName }}</span>
+          <span class="tag gray">{{ r.chapterTitle }}</span>
+          <span class="tag green">{{ r.fileType.toUpperCase() }}</span>
+        </div>
+        <div class="res-summary">{{ r.summary }}…</div>
+        <div class="res-meta">知识库版本 v{{ r.kbVersion }} · {{ r.indexStatus === 'indexed' ? '已进入知识库' : '未索引' }}</div>
+      </div>
+      <div class="res-actions">
+        <button class="ghost small" @click="viewResource(r)">查看原文</button>
+      </div>
+    </div>
+
+    <div v-if="detail" class="modal-mask" @click.self="detail = null">
+      <div class="card modal">
+        <div class="modal-head">
+          <div>
+            <strong>{{ detail.title }}</strong>
+            <div class="res-meta">{{ detail.courseName }} · {{ detail.chapterTitle }}</div>
+          </div>
+          <button class="ghost small" @click="detail = null">关闭</button>
+        </div>
+        <div class="content-box">{{ detail.content || '暂无正文' }}</div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { onMounted, ref } from 'vue'
+import http from '../api/http'
+
+const courses = ref([])
+const courseId = ref('')
+const keyword = ref('')
+const resources = ref([])
+const error = ref('')
+const detail = ref(null)
+
+async function load() {
+  error.value = ''
+  try {
+    resources.value = await http.get('/resources/library', { params: { courseId: courseId.value, q: keyword.value } })
+  } catch (e) { error.value = e.message }
+}
+
+async function viewResource(r) {
+  error.value = ''
+  try {
+    detail.value = await http.get(`/resources/${r.id}`)
+  } catch (e) { error.value = e.message }
+}
+
+onMounted(async () => {
+  try {
+    courses.value = await http.get('/courses')
+    await load()
+  } catch (e) { error.value = e.message }
+})
+</script>
+
+<style scoped>
+.head-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
+.resource-item { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 4px; border-bottom: 1px solid #eef2f6; }
+.resource-item:last-child { border-bottom: 0; }
+.res-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.res-title-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.res-title-row strong { font-size: 15px; }
+.res-summary { font-size: 13px; color: #5b6b7c; line-height: 1.5; }
+.res-meta { font-size: 12px; color: #8a98a8; margin-top: 5px; }
+.empty-box { text-align: center; color: #8a98a8; padding: 34px 0; }
+.modal-mask { position: fixed; inset: 0; background: rgba(15, 30, 50, .45); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 20px; }
+.modal { width: min(760px, 94vw); max-height: 82vh; overflow-y: auto; }
+.modal-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+.content-box { white-space: pre-wrap; line-height: 1.8; font-size: 14px; background: #f7fafc; border: 1px solid #e4edf5; border-radius: 8px; padding: 14px 16px; margin-top: 8px; }
+</style>
