@@ -4,12 +4,14 @@ import Login from '../views/Login.vue'
 import QA from '../views/QA.vue'
 import Recommend from '../views/Recommend.vue'
 import Resources from '../views/Resources.vue'
+import Teacher from '../views/Teacher.vue'
 
 const routes = [
   { path: '/login', component: Login, meta: { public: true } },
   { path: '/qa', component: QA, meta: { roles: ['student'] } },
   { path: '/recommend', component: Recommend, meta: { roles: ['student'] } },
   { path: '/resources', component: Resources, meta: { roles: ['student', 'teacher'] } },
+  { path: '/teacher', component: Teacher, meta: { roles: ['teacher'] } },
   { path: '/', redirect: '/login' }
 ]
 
