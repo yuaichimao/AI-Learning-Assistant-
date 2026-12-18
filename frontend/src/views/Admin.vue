@@ -1,0 +1,470 @@
+<template>
+  <div class="admin-page">
+    <div class="card">
+      <h2>管理端</h2>
+      <div class="stats" v-if="stats">
+        <span class="tag">课程 {{ courses.length }} 门</span>
+        <span class="tag">资料 {{ stats.resourceTotal }} 份</span>
+        <span class="tag">待审核 {{ pendingCount }}</span>
+        <span class="tag">问答会话 {{ stats.conversationTotal }}</span>
+        <span class="tag">AI 调用 {{ stats.aiCallTotal }} 次</span>
+      </div>
+
+      <h3>课程资源管理</h3>
+      <div class="crumb">
+        <button class="link" @click="backToCourses">课程列表</button>
+        <template v-if="selectedCourse">
+          <span>/</span>
+          <button class="link" @click="backToChapters">{{ selectedCourse.name }}</button>
+        </template>
+        <template v-if="selectedChapter">
+          <span>/</span>
+          <span class="crumb-current">{{ selectedChapter.title }}</span>
+        </template>
+      </div>
+      <p class="msg">{{ error }}</p>
+      <p v-if="message" class="ok-msg">{{ message }}</p>
+
+      <!-- 第一级：课程分类 -->
+      <div v-if="!selectedCourse" class="course-grid">
+        <div v-for="c in courseCards" :key="c.id" class="course-card" @click="openCourse(c)">
+          <div class="course-title">{{ c.name }}</div>
+          <div class="hint">{{ c.description }}</div>
+          <div class="course-meta">
+            <span class="tag gray">{{ c.chapterCount }} 个章节</span>
+            <span class="tag">{{ c.resourceCount }} 份资料</span>
+            <span v-if="c.pendingCount" class="tag red">待审核 {{ c.pendingCount }}</span>
+          </div>
+        </div>
+        <div v-if="!courseCards.length" class="hint">暂无课程</div>
+      </div>
+
+      <!-- 第二级：章节分类 -->
+      <template v-else-if="!selectedChapter">
+        <div class="row">
+          <button class="ghost small" @click="backToCourses">← 返回课程</button>
+          <strong>{{ selectedCourse.name }}的章节</strong>
+        </div>
+        <div class="chapter-list">
+          <div v-for="ch in chapters" :key="ch.id" class="chapter-row" @click="openChapter(ch)">
+            <div>
+              <strong>{{ ch.title }}</strong>
+              <span class="hint" style="margin-left:8px">共 {{ chapterResources(ch.id).length }} 份资料</span>
+            </div>
+            <div>
+              <span v-if="chapterPending(ch.id)" class="tag red">待审核 {{ chapterPending(ch.id) }}</span>
+              <span class="arrow">进入 →</span>
+            </div>
+          </div>
+          <div v-if="!chapters.length" class="hint">该课程暂无章节</div>
+        </div>
+      </template>
+
+      <!-- 第三级：章节下的资源与审核 -->
+      <template v-else>
+        <div class="row">
+          <button class="ghost small" @click="backToChapters">← 返回章节</button>
+          <strong>{{ selectedCourse.name }} / {{ selectedChapter.title }}</strong>
+          <button class="ghost small" @click="loadResources">刷新</button>
+        </div>
+        <div v-if="!chapterResources(selectedChapter.id).length" class="hint">该章节暂无资源</div>
+        <div v-for="r in chapterResources(selectedChapter.id)" :key="r.id" class="item">
+          <div class="res-line">
+            <strong>{{ r.title }}</strong>
+            <span :class="['tag', r.status === 'approved' ? 'green' : r.status === 'rejected' ? 'red' : 'gray']">{{ statusText[r.status] || r.status }}</span>
+            <span class="hint">{{ r.fileType.toUpperCase() }} · 知识库版本 v{{ r.kbVersion }}</span>
+          </div>
+          <div class="res-summary">{{ r.summary }}</div>
+          <div class="row" style="margin-bottom:0" v-if="r.status === 'pending'">
+            <button class="primary small" @click="audit(r.id, 'approved')">通过并同步知识库</button>
+            <button class="danger small" @click="audit(r.id, 'rejected')">驳回</button>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h3 style="margin-top:0">AI 配置</h3>
+      <p class="hint">保存后立即生效。留空 API Key 表示保留当前已配置的密钥。</p>
+      <div class="row">
+        <label class="field-label">Provider</label>
+        <select v-model="config.provider" style="width:200px">
+          <option value="mock">mock（本地模拟，无需地址和 Key）</option>
+          <option value="deepseek">deepseek（真实模型）</option>
+        </select>
+      </div>
+      <template v-if="config.provider === 'deepseek'">
+        <div class="row">
+          <label class="field-label">模型名称</label>
+          <input v-model="config.model" placeholder="如 deepseek-flash" style="flex:1; min-width:160px" />
+        </div>
+        <div class="row">
+          <label class="field-label">API 地址</label>
+          <input v-model="config.baseUrl" placeholder="如 https://api.deepseek.com/v1" style="flex:1; min-width:240px" />
+        </div>
+        <div class="row">
+          <label class="field-label">API Key</label>
+          <input v-model="config.apiKey" type="password" :placeholder="keyPlaceholder" style="flex:1; min-width:240px" />
+          <label class="check"><input type="checkbox" v-model="config.enabled" /> 启用</label>
+          <label class="field-label">超时</label>
+          <input v-model.number="config.timeout" type="number" min="1" max="120" style="width:80px" /> 秒
+        </div>
+      </template>
+      <p v-else class="hint">Mock 模式用于本地演示和测试，不需要填写模型地址和 API Key；切换到 deepseek 后再填写真实接口信息。</p>
+      <div class="row">
+        <label class="check"><input type="checkbox" v-model="config.webSearchEnabled" /> 启用网络搜索（Tavily）</label>
+        <label class="field-label">Tavily API Key</label>
+        <input v-model="config.tavilyApiKey" type="password" :placeholder="tavilyPlaceholder" style="flex:1; min-width:240px" />
+      </div>
+      <div class="row">
+        <button class="primary" @click="saveConfig">保存配置</button>
+        <button class="ghost" @click="loadConfig">重新读取</button>
+        <span class="tag" :class="savedConfig.enabled && savedConfig.provider === 'deepseek' && savedConfig.hasApiKey ? 'green' : 'gray'">
+          当前生效：{{ runtimeText }}
+        </span>
+        <span class="tag" :class="savedConfig.webSearchEnabled && savedConfig.hasTavilyKey ? 'green' : 'gray'">
+          网络搜索：{{ savedConfig.webSearchEnabled && savedConfig.hasTavilyKey ? '已启用' : '未启用' }}
+        </span>
+      </div>
+      <div class="config-summary">
+        <span>已保存配置：{{ savedConfig.provider }} / {{ savedConfig.model || '—' }}</span>
+        <span v-if="savedConfig.baseUrl"> / {{ savedConfig.baseUrl }}</span>
+        <span v-if="savedConfig.apiKey"> / Key：{{ savedConfig.apiKey }}</span>
+        <span v-else> / 未配置 Key</span>
+        <span> / {{ savedConfig.enabled ? '已启用' : '未启用' }}</span>
+        <span> · Tavily：{{ savedConfig.hasTavilyKey ? savedConfig.tavilyApiKey : '未配置' }}</span>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h3 style="margin-top:0">用户与角色管理</h3>
+      <div v-if="!users.length" class="hint">暂无用户</div>
+      <div v-for="u in users" :key="u.id" class="item user-row">
+        <span><strong>{{ u.username }}</strong>（{{ u.name || '-' }}）</span>
+        <span class="tag">{{ roleText[u.role] || u.role }}</span>
+        <span class="tag" :class="u.status === 'active' ? 'green' : 'red'">{{ u.status === 'active' ? '正常' : '已停用' }}</span>
+        <button class="ghost small" @click="toggleUser(u)">{{ u.status === 'active' ? '停用' : '启用' }}</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h3 style="margin-top:0">课程与知识点管理</h3>
+      <div class="row">
+        <input v-model="newCourse.id" placeholder="课程编号（可空）" style="width:150px" />
+        <input v-model="newCourse.name" placeholder="课程名称" style="flex:1; min-width:150px" />
+        <input v-model="newCourse.description" placeholder="课程简介" style="flex:2; min-width:200px" />
+        <button class="primary small" @click="addCourse">新增课程</button>
+      </div>
+      <div class="row">
+        <label class="field-label">管理课程</label>
+        <select v-model="manageCourseId" @change="loadManageCourse" style="min-width:180px">
+          <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}（{{ c.id }}）</option>
+        </select>
+        <button class="ghost small" @click="loadManageCourse">刷新</button>
+      </div>
+      <div v-if="manageCourseId" class="manage-grid">
+        <div>
+          <div class="manage-title">章节</div>
+          <div v-if="!manageChapters.length" class="hint">暂无章节</div>
+          <div v-for="ch in manageChapters" :key="ch.id" class="manage-row">
+            <span>{{ ch.orderNo }}. {{ ch.title }}</span>
+          </div>
+          <div class="row" style="margin-bottom:0">
+            <input v-model="newChapterTitle" placeholder="新章节标题" style="flex:1; min-width:140px" />
+            <button class="ghost small" @click="addChapter">添加章节</button>
+          </div>
+        </div>
+        <div>
+          <div class="manage-title">知识点</div>
+          <div v-if="!manageKps.length" class="hint">暂无知识点</div>
+          <div v-for="kp in manageKps" :key="kp.id" class="manage-row">
+            <span>{{ kp.orderNo }}. {{ kp.name }}（难度 {{ kp.difficulty }}）</span>
+          </div>
+          <div class="row" style="margin-bottom:0">
+            <input v-model="newKp.name" placeholder="知识点名称" style="flex:1; min-width:120px" />
+            <select v-model="newKp.prerequisiteId" style="width:140px">
+              <option value="">无先修</option>
+              <option v-for="kp in manageKps" :key="kp.id" :value="kp.id">{{ kp.name }}</option>
+            </select>
+            <button class="ghost small" @click="addKp">添加知识点</button>
+          </div>
+        </div>
+      </div>
+      <p v-if="manageMessage" class="ok-msg">{{ manageMessage }}</p>
+    </div>
+
+    <div class="card" style="margin-top:18px">
+      <h3 style="margin-top:0">最近 AI 调用</h3>
+      <div v-if="!logs.length" class="hint">暂无调用记录</div>
+      <div v-for="log in logs" :key="log.id" class="item log-row">
+        <span>{{ log.provider }} / {{ log.model }}</span>
+        <span class="tag" :class="log.status === 'ok' ? 'green' : 'red'">{{ log.status }}</span>
+        <span>{{ log.latencyMs }} ms</span>
+        <span class="hint">{{ log.error }}</span>
+      </div>
+      <button class="ghost small" @click="loadLogs">刷新日志</button>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue'
+import http from '../api/http'
+
+const courses = ref([])
+const resources = ref([])
+const chapters = ref([])
+const selectedCourse = ref(null)
+const selectedChapter = ref(null)
+const stats = ref(null)
+const logs = ref([])
+const users = ref([])
+const manageCourseId = ref('')
+const manageChapters = ref([])
+const manageKps = ref([])
+const manageMessage = ref('')
+const newCourse = reactive({ id: '', name: '', description: '', credit: 2 })
+const newChapterTitle = ref('')
+const newKp = reactive({ name: '', prerequisiteId: '' })
+const roleText = { student: '学生', teacher: '教师', admin: '管理员' }
+const error = ref('')
+const message = ref('')
+const statusText = { pending: '待审核', approved: '已通过', rejected: '已驳回' }
+const config = reactive({ provider: 'mock', model: 'deepseek-flash', baseUrl: '', apiKey: '', enabled: false, timeout: 90, webSearchEnabled: false, tavilyApiKey: '' })
+const savedConfig = reactive({ provider: 'mock', model: '', baseUrl: '', apiKey: '', hasApiKey: false, enabled: false, timeout: 90, webSearchEnabled: false, tavilyApiKey: '', hasTavilyKey: false })
+
+const pendingCount = computed(() => resources.value.filter(r => r.status === 'pending').length)
+const keyPlaceholder = computed(() => savedConfig.hasApiKey ? `当前已配置：${savedConfig.apiKey}（留空不修改）` : '请输入 API Key')
+const tavilyPlaceholder = computed(() => savedConfig.hasTavilyKey ? `当前已配置：${savedConfig.tavilyApiKey}（留空不修改）` : '请输入 Tavily API Key')
+const runtimeText = computed(() => {
+  if (savedConfig.enabled && savedConfig.provider === 'deepseek' && savedConfig.hasApiKey) return 'DeepSeek 真实模型'
+  return 'Mock 模式'
+})
+const courseCards = computed(() => courses.value.map(c => {
+  const list = resources.value.filter(r => r.courseId === c.id)
+  return {
+    ...c,
+    chapterCount: chaptersByCourse.value[c.id] || 0,
+    resourceCount: list.length,
+    pendingCount: list.filter(r => r.status === 'pending').length,
+  }
+}))
+const chaptersByCourse = ref({})
+
+function chapterResources(chapterId) {
+  return resources.value.filter(r => r.chapterId === chapterId)
+}
+function chapterPending(chapterId) {
+  return chapterResources(chapterId).filter(r => r.status === 'pending').length
+}
+
+async function loadResources() {
+  error.value = ''
+  try {
+    resources.value = await http.get('/admin/resources')
+    stats.value = await http.get('/statistics/learning')
+    const map = {}
+    await Promise.all(courses.value.map(async c => {
+      const chs = await http.get(`/courses/${c.id}/chapters`)
+      map[c.id] = (chs || []).length
+    }))
+    chaptersByCourse.value = map
+    if (selectedCourse.value) {
+      chapters.value = await http.get(`/courses/${selectedCourse.value.id}/chapters`)
+    }
+  } catch (e) { error.value = e.message }
+}
+
+async function openCourse(c) {
+  error.value = ''
+  selectedCourse.value = c
+  selectedChapter.value = null
+  try {
+    chapters.value = await http.get(`/courses/${c.id}/chapters`)
+  } catch (e) { error.value = e.message }
+}
+
+function openChapter(ch) {
+  selectedChapter.value = ch
+}
+
+function backToCourses() {
+  selectedCourse.value = null
+  selectedChapter.value = null
+  chapters.value = []
+}
+
+function backToChapters() {
+  selectedChapter.value = null
+}
+
+async function audit(id, result) {
+  error.value = ''
+  message.value = ''
+  try {
+    const data = await http.post('/admin/audit', { targetType: 'resource', targetId: id, result, remark: '' })
+    message.value = `审核结果：${statusText[data.status]}，索引状态：${data.indexStatus}`
+    await loadResources()
+    await loadLogs()
+  } catch (e) { error.value = e.message }
+}
+
+function applyConfig(data) {
+  Object.assign(savedConfig, {
+    provider: data.provider || 'mock',
+    model: data.model || '',
+    baseUrl: data.baseUrl || '',
+    apiKey: data.apiKey || '',
+    hasApiKey: !!data.hasApiKey || !!data.apiKey,
+    enabled: !!data.enabled,
+    timeout: data.timeout || 90,
+    webSearchEnabled: !!data.webSearchEnabled,
+    tavilyApiKey: data.tavilyApiKey || '',
+    hasTavilyKey: !!data.hasTavilyKey || !!data.tavilyApiKey,
+  })
+  Object.assign(config, {
+    provider: savedConfig.provider,
+    model: savedConfig.model,
+    baseUrl: savedConfig.baseUrl,
+    apiKey: '',
+    enabled: savedConfig.enabled,
+    timeout: savedConfig.timeout,
+    webSearchEnabled: savedConfig.webSearchEnabled,
+    tavilyApiKey: '',
+  })
+}
+
+async function loadConfig() {
+  error.value = ''
+  try {
+    applyConfig(await http.get('/admin/ai-config'))
+  } catch (e) { error.value = e.message }
+}
+
+async function saveConfig() {
+  error.value = ''
+  message.value = ''
+  try {
+    const payload = { ...config, enabled: config.provider === 'deepseek' ? config.enabled : false }
+    const data = await http.put('/admin/ai-config', payload)
+    applyConfig({ ...data, hasApiKey: data.hasApiKey || savedConfig.hasApiKey, hasTavilyKey: data.hasTavilyKey || savedConfig.hasTavilyKey })
+    message.value = 'AI 配置已保存并立即生效'
+  } catch (e) { error.value = e.message }
+}
+
+async function loadLogs() {
+  try { logs.value = await http.get('/admin/call-logs') } catch (e) { error.value = e.message }
+}
+
+async function loadUsers() {
+  try { users.value = await http.get('/admin/users') } catch (e) { error.value = e.message }
+}
+
+async function toggleUser(u) {
+  error.value = ''
+  try {
+    const status = u.status === 'active' ? 'disabled' : 'active'
+    await http.put(`/admin/users/${u.id}/status`, { status })
+    await loadUsers()
+  } catch (e) { error.value = e.message }
+}
+
+async function loadManageCourse() {
+  if (!manageCourseId.value) return
+  try {
+    const [chs, kps] = await Promise.all([
+      http.get(`/courses/${manageCourseId.value}/chapters`),
+      http.get(`/courses/${manageCourseId.value}/knowledge-points`),
+    ])
+    manageChapters.value = chs || []
+    manageKps.value = kps || []
+  } catch (e) { error.value = e.message }
+}
+
+async function refreshCourses() {
+  try {
+    courses.value = await http.get('/courses')
+    if (courses.value.length && !manageCourseId.value) manageCourseId.value = courses.value[0].id
+    await loadManageCourse()
+    await loadResources()
+  } catch (e) { error.value = e.message }
+}
+
+async function addCourse() {
+  error.value = ''; manageMessage.value = ''
+  try {
+    const c = await http.post('/admin/courses', { ...newCourse })
+    manageMessage.value = `已创建课程：${c.name}（${c.id}）`
+    newCourse.id = ''; newCourse.name = ''; newCourse.description = ''
+    manageCourseId.value = c.id
+    await refreshCourses()
+  } catch (e) { error.value = e.message }
+}
+
+async function addChapter() {
+  error.value = ''; manageMessage.value = ''
+  try {
+    const orderNo = manageChapters.value.length + 1
+    await http.post('/admin/chapters', { courseId: manageCourseId.value, title: newChapterTitle.value, orderNo })
+    newChapterTitle.value = ''
+    manageMessage.value = '章节已添加'
+    await loadManageCourse()
+  } catch (e) { error.value = e.message }
+}
+
+async function addKp() {
+  error.value = ''; manageMessage.value = ''
+  try {
+    await http.post('/admin/knowledge-points', {
+      courseId: manageCourseId.value, name: newKp.name, difficulty: 1,
+      prerequisiteId: newKp.prerequisiteId || null, orderNo: manageKps.value.length + 1,
+    })
+    newKp.name = ''; newKp.prerequisiteId = ''
+    manageMessage.value = '知识点已添加'
+    await loadManageCourse()
+  } catch (e) { error.value = e.message }
+}
+
+onMounted(async () => {
+  try {
+    courses.value = await http.get('/courses')
+    await loadConfig()
+    await loadResources()
+    await loadLogs()
+    await loadUsers()
+    if (courses.value.length) manageCourseId.value = courses.value[0].id
+    await loadManageCourse()
+  } catch (e) { error.value = e.message }
+})
+</script>
+
+<style scoped>
+.stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.crumb { display: flex; gap: 8px; align-items: center; font-size: 14px; margin: 8px 0 12px; color: #64748b; }
+.link { border: 0; background: none; color: #1f4e79; cursor: pointer; padding: 0; font-size: 14px; }
+.link:hover { text-decoration: underline; }
+.crumb-current { color: #1f2937; font-weight: bold; }
+.course-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.course-card { border: 1px solid #e0eaf3; border-radius: 8px; padding: 16px; cursor: pointer; background: #fbfdff; transition: all .15s; }
+.course-card:hover { border-color: #1f4e79; box-shadow: 0 3px 10px rgba(31,78,121,.12); }
+.course-title { font-size: 16px; font-weight: bold; margin-bottom: 6px; }
+.course-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.chapter-list { border: 1px solid #eef2f6; border-radius: 8px; overflow: hidden; }
+.chapter-row { display: flex; justify-content: space-between; align-items: center; padding: 13px 16px; border-bottom: 1px solid #eef2f6; cursor: pointer; }
+.chapter-row:last-child { border-bottom: 0; }
+.chapter-row:hover { background: #f5f9fd; }
+.arrow { color: #1f4e79; font-size: 13px; margin-left: 8px; }
+.res-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.res-summary { font-size: 13px; color: #5b6b7c; margin: 5px 0; }
+.ok-msg { color: #1e8449; margin: 8px 0 0; }
+.field-label { font-size: 13px; color: #475569; white-space: nowrap; }
+.check { display: flex; align-items: center; gap: 5px; font-size: 14px; white-space: nowrap; }
+.check input { padding: 0; }
+.config-summary { margin-top: 10px; font-size: 13px; color: #64748b; background: #f7fafc; border-radius: 6px; padding: 8px 10px; }
+.log-row { display: flex; gap: 10px; align-items: center; font-size: 13px; flex-wrap: wrap; }
+.user-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.manage-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.manage-title { font-size: 13px; font-weight: bold; color: #475569; margin: 8px 0 6px; }
+.manage-row { font-size: 13px; color: #334155; padding: 6px 0; border-bottom: 1px dashed #eef2f6; }
+@media (max-width: 760px) { .manage-grid { grid-template-columns: 1fr; } }
+</style>
