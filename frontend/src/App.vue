@@ -25,19 +25,27 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 const router = useRouter()
 const route = useRoute()
-const role = computed(() => localStorage.getItem('role') || '')
-const name = computed(() => localStorage.getItem('name') || '')
+const role = ref(localStorage.getItem('role') || '')
+const name = ref(localStorage.getItem('name') || '')
+
+function refreshAuth() {
+  role.value = localStorage.getItem('role') || ''
+  name.value = localStorage.getItem('name') || ''
+}
+
+watch(() => route.fullPath, refreshAuth, { immediate: true })
 
 const roleText = computed(() => ({ student: '学生', teacher: '教师', admin: '管理员' }[role.value] || ''))
 const avatarText = computed(() => (name.value || roleText.value || 'U').slice(0, 1))
 
 function logout() {
   localStorage.clear()
+  refreshAuth()
   router.push('/login')
 }
 </script>
