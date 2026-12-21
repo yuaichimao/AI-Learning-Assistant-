@@ -1,0 +1,121 @@
+from app.core.database import SessionLocal
+from app.models import LearningRecord
+
+
+def _create_path(client, headers, course_id="CS101", goal=""):
+    resp = client.post("/api/v1/recommend/path", headers=headers["student"],
+                       json={"courseId": course_id, "goal": goal})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["data"]
+
+
+def test_cold_start_path_respects_prerequisites(client, headers):
+    data = _create_path(client, headers)
+    assert data["status"] == "generated"
+    assert data["coldStart"] is True
+    ids = [item["knowledgePointId"] for item in data["items"]]
+    assert set(ids) == {"kp_1", "kp_2", "kp_3", "kp_4", "kp_5"}
+    assert ids.index("kp_1") < ids.index("kp_2")
+    assert ids.index("kp_1") < ids.index("kp_3")
+    assert ids.index("kp_3") < ids.index("kp_4")
+    assert ids.index("kp_1") < ids.index("kp_5")
+    assert all("冷启动" in item["reason"] for item in data["items"])
+
+
+def test_mastered_points_filtered_and_reason_mentions_prerequisite(client, headers):
+    db = SessionLocal()
+    try:
+        db.add(LearningRecord(student_id="u_student", knowledge_point_id="kp_1", mastery=85))
+        db.commit()
+    finally:
+        db.close()
+    data = _create_path(client, headers)
+    assert data["coldStart"] is False
+    ids = [item["knowledgePointId"] for item in data["items"]]
+    assert "kp_1" not in ids
+    stack_item = next(item for item in data["items"] if item["knowledgePointId"] == "kp_2")
+    assert "先修：线性表" in stack_item["reason"]
+
+
+def test_course_without_knowledge_points(client, headers):
+    # 新课程没有知识点，应返回 404 而不是空路径
+    from app.models import Course
+    from app.core.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        db.add(Course(id="CS999", name="空课程", description="", credit=1.0))
+        db.commit()
+    finally:
+        db.close()
+    resp = client.post("/api/v1/recommend/path", headers=headers["student"],
+                       json={"courseId": "CS999"})
+    assert resp.status_code == 404
+
+
+def test_path_state_transitions(client, headers):
+    data = _create_path(client, headers)
+    path_id = data["pathId"]
+    fav = client.post(f"/api/v1/recommend/path/{path_id}/favorite", headers=headers["student"])
+    assert fav.json()["data"]["status"] == "favorited"
+    adopt = client.post(f"/api/v1/recommend/path/{path_id}/adopt", headers=headers["student"])
+    assert adopt.json()["data"]["status"] == "adopted"
+    again = client.post(f"/api/v1/recommend/path/{path_id}/favorite", headers=headers["student"])
+    assert again.status_code == 400
+
+    second = _create_path(client, headers)
+    abandon = client.post(f"/api/v1/recommend/path/{second['pathId']}/abandon",
+                          headers=headers["student"])
+    assert abandon.json()["data"]["status"] == "abandoned"
+
+
+def test_latest_path_and_isolation(client, headers):
+    created = _create_path(client, headers)
+    latest = client.get("/api/v1/recommend/path/latest?courseId=CS101", headers=headers["student"])
+    assert latest.json()["data"]["pathId"] == created["pathId"]
+
+    client.post("/api/v1/auth/register", json={
+        "username": "other_student", "password": "pass1234", "role": "student",
+    })
+    login = client.post("/api/v1/auth/login", json={
+        "username": "other_student", "password": "pass1234",
+    }).json()["data"]
+    other = {"Authorization": "Bearer " + login["token"]}
+    resp = client.post(f"/api/v1/recommend/path/{created['pathId']}/adopt", headers=other)
+    assert resp.status_code == 404
+
+
+def test_learning_profile_records(client, headers):
+    save = client.post("/api/v1/recommend/records", headers=headers["student"],
+                       json={"knowledgePointId": "kp_1", "mastery": 90})
+    assert save.status_code == 200
+    records = client.get("/api/v1/recommend/records?courseId=CS101", headers=headers["student"]).json()["data"]
+    assert records == [{"knowledgePointId": "kp_1", "mastery": 90, "studyMinutes": 0}]
+    path = _create_path(client, headers)
+    assert "kp_1" not in [i["knowledgePointId"] for i in path["items"]]
+    bad = client.post("/api/v1/recommend/records", headers=headers["student"],
+                      json={"knowledgePointId": "kp_missing", "mastery": 80})
+    assert bad.status_code == 404
+
+
+def test_goal_targeted_path_keeps_prerequisite_chain(client, headers):
+    data = _create_path(client, headers, goal="掌握二叉树")
+    assert data["goalMatched"] is True
+    ids = [item["knowledgePointId"] for item in data["items"]]
+    assert set(ids) == {"kp_1", "kp_3"}
+    assert ids.index("kp_1") < ids.index("kp_3")
+    target = next(i for i in data["items"] if i["knowledgePointId"] == "kp_3")
+    assert "目标相关" in target["reason"]
+    assert target["estimatedMinutes"] > 0
+    assert target["resources"]
+    assert data["summary"]["goalMatched"] is True
+
+
+def test_partial_mastery_marked_for_review(client, headers):
+    client.post("/api/v1/recommend/records", headers=headers["student"],
+                json={"knowledgePointId": "kp_2", "mastery": 50})
+    data = _create_path(client, headers)
+    item = next(i for i in data["items"] if i["knowledgePointId"] == "kp_2")
+    assert item["mastery"] == 50
+    assert item["masteryStatus"] == "review"
+    assert "部分掌握" in item["reason"]
