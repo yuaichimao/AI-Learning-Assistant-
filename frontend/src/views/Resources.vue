@@ -31,23 +31,12 @@
         <div class="res-meta">知识库版本 v{{ r.kbVersion }} · {{ r.indexStatus === 'indexed' ? '已进入知识库' : '未索引' }}</div>
       </div>
       <div class="res-actions">
-        <button class="ghost small" @click="viewResource(r)">查看原文</button>
-      </div>
-    </div>
-
-    <div v-if="detail" class="modal-mask" @click.self="detail = null">
-      <div class="card modal">
-        <div class="modal-head">
-          <div>
-            <strong>{{ detail.title }}</strong>
-            <div class="res-meta">{{ detail.courseName }} · {{ detail.chapterTitle }}</div>
-          </div>
-          <button class="ghost small" @click="detail = null">关闭</button>
-        </div>
-        <div class="content-box">{{ detail.content || '暂无正文' }}</div>
+        <button class="ghost small" @click="toggleFavorite(r)">{{ favIds.has(r.id) ? '已收藏' : '收藏' }}</button>
+        <button class="ghost small" @click="downloadResource(r)">下载</button>
       </div>
     </div>
   </div>
+
 </template>
 
 <script setup>
@@ -59,7 +48,7 @@ const courseId = ref('')
 const keyword = ref('')
 const resources = ref([])
 const error = ref('')
-const detail = ref(null)
+const favIds = ref(new Set())
 
 async function load() {
   error.value = ''
@@ -68,17 +57,52 @@ async function load() {
   } catch (e) { error.value = e.message }
 }
 
-async function viewResource(r) {
+async function loadFavorites() {
+  try {
+    const rows = await http.get('/favorites', { params: { targetType: 'resource' } })
+    favIds.value = new Set((rows || []).map(x => x.targetId))
+  } catch (e) { error.value = e.message }
+}
+
+async function toggleFavorite(r) {
+  try {
+    const data = await http.post('/favorites', { targetType: 'resource', targetId: r.id })
+    const next = new Set(favIds.value)
+    if (data.favorited) next.add(r.id); else next.delete(r.id)
+    favIds.value = next
+  } catch (e) { error.value = e.message }
+}
+
+async function downloadResource(r) {
   error.value = ''
   try {
-    detail.value = await http.get(`/resources/${r.id}`)
-  } catch (e) { error.value = e.message }
+    const token = localStorage.getItem('token') || ''
+    const resp = await fetch(`/api/v1/resources/${r.id}/download`, {
+      headers: { Authorization: 'Bearer ' + token },
+    })
+    if (!resp.ok) {
+      let msg = '下载失败'
+      try { msg = (await resp.json()).message || msg } catch (e) { /* ignore */ }
+      throw new Error(msg)
+    }
+    const blob = await resp.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${r.title}.${r.fileType || 'txt'}`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  } catch (e) {
+    error.value = e.message
+  }
 }
 
 onMounted(async () => {
   try {
     courses.value = await http.get('/courses')
-    await load()
+    await Promise.all([load(), loadFavorites()])
   } catch (e) { error.value = e.message }
 })
 </script>
