@@ -12,7 +12,7 @@ from app.core.errors import ok
 from app.core.errors import AppError
 from app.models import CourseResource, Feedback, User
 from app.schemas import FeedbackRequest
-from app.services import resource_service
+from app.services import resource_service, upload_classifier_service
 
 router = APIRouter(prefix="/api/v1", tags=["课程资源"])
 
@@ -61,20 +61,48 @@ def download_resource(resource_id: str, db: Session = Depends(get_db),
 
 @router.post("/resources")
 async def upload_resource(
-    title: str = Form(...),
-    chapterId: str = Form(...),
+    title: str = Form(default=""),
+    chapterId: str = Form(default=""),
     knowledgePointIds: str = Form(default=""),
     content: str = Form(default=""),
     category: str = Form(default="courseware"),
     file: UploadFile | None = File(default=None),
+    files: list[UploadFile] | None = File(default=None),
     db: Session = Depends(get_db),
     user: User = Depends(require_roles("teacher")),
 ):
-    data = await file.read() if file else b""
+    uploads = []
+    if file is not None and file.filename:
+        uploads.append(file)
+    for f in (files or []):
+        if f is not None and f.filename:
+            uploads.append(f)
+
+    # 教师端只需选择/拖拽文件：课程、章节、分类和知识点由审批与处理 Agent 自动判断
+    if uploads and not chapterId:
+        payloads = [{"filename": f.filename, "data": await f.read()} for f in uploads]
+        created = upload_classifier_service.classify_and_create_uploads(db, user, payloads)
+        items = [resource_service.serialize_resource(db, r) for r in created]
+        return ok({"items": items, "count": len(items)}, f"已提交 {len(items)} 个文件，审批与处理 Agent 已自动判断课程、章节和分类")
+
+    if len(uploads) > 1:
+        kp_ids = [x.strip() for x in knowledgePointIds.split(",") if x.strip()]
+        created = []
+        for f in uploads:
+            data = await f.read()
+            stem = f.filename.rsplit(".", 1)[0][:120] if "." in f.filename else f.filename
+            created.append(resource_service.create_resource(
+                db, user, title.strip() or stem, chapterId, f.filename, data, content, kp_ids, category,
+            ))
+        items = [resource_service.serialize_resource(db, r) for r in created]
+        return ok({"items": items, "count": len(items)}, "上传成功，进入审批与处理")
+
+    target = uploads[0] if uploads else None
+    data = await target.read() if target else b""
     kp_ids = [x.strip() for x in knowledgePointIds.split(",") if x.strip()]
     resource = resource_service.create_resource(
         db, user, title, chapterId,
-        file.filename if file else None, data, content, kp_ids, category,
+        target.filename if target else None, data, content, kp_ids, category,
     )
     return ok({
         "id": resource.id,
@@ -84,7 +112,6 @@ async def upload_resource(
         "status": resource.status,
         "indexStatus": resource.index_status,
     }, "上传成功，进入审批与处理")
-
 
 @router.post("/feedback")
 def submit_feedback(req: FeedbackRequest, db: Session = Depends(get_db),

@@ -9,21 +9,30 @@
     </div>
 
     <h3>上传课程资源</h3>
-    <div class="row">
-      <input v-model="title" placeholder="资源标题" style="flex:2; min-width:220px" />
-      <select v-model="courseId" style="width:160px" @change="onCourseChange">
-        <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}</option>
-      </select>
-      <select v-model="chapterId" style="width:200px">
-        <option v-for="c in chapters" :key="c.id" :value="c.id">{{ c.title }}</option>
-      </select>
-      <select v-model="category" style="width:110px">
-        <option value="courseware">课件</option>
-        <option value="textbook">教材</option>
-        <option value="exercise">习题</option>
-      </select>
+    <p class="hint">一次可选择或拖拽多个文件；课程、章节、资料分类（课件/教材/习题）和关联知识点由审批与处理 Agent 根据文件名和内容自动判断。</p>
+    <input ref="fileInput" type="file" class="file-input" accept=".pdf,.ppt,.pptx,.docx,.txt,.md" multiple @change="onFile" />
+    <div class="upload-area" :class="{ dragging: dragOver, 'has-file': files.length > 0 }"
+         @click="openFilePicker" @dragover.prevent="onDragOver" @dragleave.prevent="onDragLeave" @drop.prevent="onDrop">
+      <div class="upload-icon">＋</div>
+      <div class="upload-text">
+        <strong>{{ files.length ? `已选择 ${files.length} 个文件` : '点击选择文件，或将多个文件拖到这里' }}</strong>
+        <span class="hint">支持 PDF、PPT/PPTX、DOCX、TXT、MD，可一次上传多个文件</span>
+      </div>
+    </div>
+    <ul v-if="files.length" class="file-list">
+      <li v-for="(f, i) in files" :key="f.name + '-' + i" class="file-item">
+        <span class="file-name">{{ f.name }}</span>
+        <span class="hint">{{ formatSize(f.size) }}</span>
+        <button class="ghost small" @click="removeFile(i)">移除</button>
+      </li>
+    </ul>
+    <div class="row" style="margin-top:10px; margin-bottom:0">
+      <button class="primary" :disabled="uploading" @click="upload">{{ uploading ? '审批与处理 Agent 处理中…' : '上传（提交审批与处理）' }}</button>
+    </div>
+
+    <div class="row" style="margin-top:18px; margin-bottom:0">
       <button class="ghost small" @click="showNewCourse = !showNewCourse">{{ showNewCourse ? '取消' : '新增课程' }}</button>
-      <button class="ghost small" :disabled="!courseId" @click="showNewChapter = !showNewChapter">{{ showNewChapter ? '取消' : '新增章节' }}</button>
+      <button class="ghost small" @click="showNewChapter = !showNewChapter">{{ showNewChapter ? '取消' : '新增章节' }}</button>
     </div>
     <div v-if="showNewCourse" class="row">
       <input v-model="newCourseName" placeholder="课程名称" style="flex:1; min-width:200px" />
@@ -31,24 +40,11 @@
       <button class="primary small" @click="createCourse">保存课程</button>
     </div>
     <div v-if="showNewChapter" class="row">
+      <select v-model="courseId" style="width:180px" @change="onCourseChange">
+        <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}</option>
+      </select>
       <input v-model="newChapterTitle" placeholder="章节标题" style="flex:1; min-width:200px" />
       <button class="primary small" @click="createChapter">保存章节</button>
-    </div>
-    <input ref="fileInput" type="file" class="file-input" accept=".pdf,.ppt,.pptx,.docx,.txt,.md" @change="onFile" />
-    <div class="upload-area" :class="{ dragging: dragOver, 'has-file': !!file }"
-         @click="openFilePicker" @dragover.prevent="onDragOver" @dragleave.prevent="onDragLeave" @drop.prevent="onDrop">
-      <div class="upload-icon">＋</div>
-      <div v-if="file" class="upload-text">
-        <strong>{{ file.name }}</strong>
-        <span class="hint">{{ formatSize(file.size) }} · 点击或拖拽可更换文件</span>
-      </div>
-      <div v-else class="upload-text">
-        <strong>点击选择文件，或将文件拖到这里</strong>
-        <span class="hint">支持 PDF、PPT/PPTX、DOCX、TXT、MD，上传后由审批与处理 Agent 提取正文并审核</span>
-      </div>
-    </div>
-    <div class="row" style="margin-top:10px; margin-bottom:0">
-      <button class="primary" :disabled="uploading" @click="upload">{{ uploading ? '上传中…' : '上传（提交审批与处理）' }}</button>
     </div>
     <p class="msg">{{ error }}</p>
     <p v-if="message" style="color:#1e8449;">{{ message }}</p>
@@ -77,10 +73,7 @@ import http from '../api/http'
 const courses = ref([])
 const courseId = ref('')
 const chapters = ref([])
-const title = ref('')
-const chapterId = ref('')
-const category = ref('courseware')
-const file = ref(null)
+const files = ref([])
 const fileInput = ref(null)
 const dragOver = ref(false)
 const uploading = ref(false)
@@ -99,25 +92,36 @@ function displayReason(text) { return (text || '').replace(/^AI 审批与处理�
 function statusClass(s) { return s === 'approved' ? 'green' : s === 'rejected' ? 'red' : 'gray' }
 function openFilePicker() { fileInput.value?.click() }
 function isAllowedFile(f) { return /\.(pdf|ppt|pptx|docx|txt|md)$/i.test(f?.name || '') }
-function setFile(f) {
-  if (!f) return
-  if (!isAllowedFile(f)) {
-    error.value = '仅支持 pdf、ppt、pptx、docx、txt、md 格式'
-    return
-  }
-  file.value = f
+function addFiles(list) {
+  const incoming = Array.from(list || [])
+  if (!incoming.length) return
   error.value = ''
+  const invalid = incoming.filter(f => !isAllowedFile(f))
+  if (invalid.length) {
+    error.value = `已忽略不支持的文件：${invalid.map(f => f.name).join('、')}`
+  }
+  const valid = incoming.filter(isAllowedFile)
+  const keys = new Set(files.value.map(f => `${f.name}:${f.size}`))
+  for (const f of valid) {
+    const key = `${f.name}:${f.size}`
+    if (!keys.has(key)) {
+      files.value.push(f)
+      keys.add(key)
+    }
+  }
 }
 function onFile(e) {
-  const f = e.target.files?.[0]
-  setFile(f)
+  addFiles(e.target.files)
+  e.target.value = ''
 }
 function onDragOver() { dragOver.value = true }
 function onDragLeave() { dragOver.value = false }
 function onDrop(e) {
   dragOver.value = false
-  const f = e.dataTransfer?.files?.[0]
-  setFile(f)
+  addFiles(e.dataTransfer?.files)
+}
+function removeFile(index) {
+  files.value.splice(index, 1)
 }
 function formatSize(size) {
   if (!size) return '0 B'
@@ -127,11 +131,9 @@ function formatSize(size) {
 }
 
 async function onCourseChange() {
-  chapterId.value = ''
   if (!courseId.value) return
   try {
     chapters.value = (await http.get(`/courses/${courseId.value}/chapters`)) || []
-    if (chapters.value.length) chapterId.value = chapters.value[0].id
   } catch (e) { error.value = e.message }
 }
 
@@ -175,7 +177,6 @@ async function createChapter() {
       orderNo: chapters.value.length + 1,
     })
     chapters.value = await http.get(`/courses/${courseId.value}/chapters`)
-    chapterId.value = ch.id
     newChapterTitle.value = ''
     showNewChapter.value = false
     message.value = `已新增章节：${ch.title}`
@@ -192,29 +193,18 @@ async function loadMine() {
 async function upload() {
   error.value = ''
   message.value = ''
-  if (!title.value.trim()) {
-    error.value = '请输入资源标题'
-    return
-  }
-  if (!chapterId.value) {
-    error.value = '请选择课程和章节'
-    return
-  }
-  if (!file.value) {
+  if (!files.value.length) {
     error.value = '请点击上传区域选择文件，或将文件拖到这里'
     return
   }
   uploading.value = true
   const form = new FormData()
-  form.append('title', title.value)
-  form.append('chapterId', chapterId.value)
-  form.append('category', category.value)
-  form.append('file', file.value)
+  for (const f of files.value) form.append('files', f)
   try {
     const data = await http.post('/resources', form)
-    message.value = `已提交：${data.title}（${data.categoryText || ({ courseware: '课件', textbook: '教材', exercise: '习题' }[category.value] || '课件')}，${statusText[data.status] || data.status}），等待审批与处理`
-    title.value = ''
-    file.value = null
+    const items = data?.items || (data ? [data] : [])
+    message.value = `已提交 ${items.length} 个文件，审批与处理 Agent 已自动判断课程、章节、资料分类和知识点，等待审批与处理`
+    files.value = []
     if (fileInput.value) fileInput.value.value = ''
     await loadMine()
   } catch (e) { error.value = e.message } finally { uploading.value = false }
@@ -239,6 +229,9 @@ onMounted(async () => {
 .upload-icon { width: 40px; height: 40px; border-radius: 12px; background: #e3f0fb; color: #1f4e79; font-size: 26px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
 .upload-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .upload-text strong { font-size: 14px; color: #1f4e79; word-break: break-all; }
+.file-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.file-item { display: flex; align-items: center; gap: 10px; border: 1px solid #dce8f3; background: #fff; border-radius: 9px; padding: 7px 10px; }
+.file-name { flex: 1; min-width: 0; font-size: 13px; color: #334155; word-break: break-all; }
 .res-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .reject-reason { margin-top: 5px; color: #b42318; font-size: 13px; line-height: 1.6; }
 </style>

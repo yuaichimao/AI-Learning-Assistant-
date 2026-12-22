@@ -51,6 +51,24 @@ def test_teacher_upload_records(client, headers):
     assert any(r["id"] == upload["id"] and r["category"] == "exercise" for r in mine)
     assert client.get("/api/v1/resources/mine", headers=headers["student"]).status_code == 403
 
+    # 多文件上传且不选课程/章节/分类，由审批与处理 Agent 根据文件名和正文自动判断
+    multi = client.post(
+        "/api/v1/resources", headers=headers["teacher"],
+        files=[
+            ("files", ("线性表练习.txt", "线性表练习题：顺序表支持随机访问，链表插入删除方便。".encode("utf-8"), "text/plain")),
+            ("files", ("栈与队列教材.txt", "栈是后进先出的线性表，队列是先进先出的线性表。".encode("utf-8"), "text/plain")),
+        ],
+    )
+    assert multi.status_code == 200, multi.text
+    payload = multi.json()["data"]
+    assert payload["count"] == 2
+    by_title = {x["title"]: x for x in payload["items"]}
+    assert by_title["线性表练习"]["chapterId"] == "ch_1"
+    assert by_title["线性表练习"]["category"] == "exercise"
+    assert by_title["栈与队列教材"]["chapterId"] == "ch_2"
+    assert by_title["栈与队列教材"]["category"] == "textbook"
+    assert all(x["courseId"] == "CS101" and x["status"] == "pending" for x in payload["items"])
+
 
 def test_user_status_management(client, headers):
     users = client.get("/api/v1/admin/users", headers=headers["admin"]).json()["data"]
