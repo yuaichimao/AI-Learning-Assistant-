@@ -33,7 +33,7 @@
       <div class="section-head">
         <div>
           <h3>学习画像</h3>
-          <p class="hint">按章节查看知识点，点击知识点卡片循环切换「未掌握 → 不熟练 → 熟练」；勾选章节后由 Agent 按章节生成学习路径。</p>
+          <p class="hint">按章节查看知识点掌握状态；状态由本章测试评阅后自动更新，未测试默认未掌握。可在章节右侧点击“开始本章测试”。</p>
         </div>
         <div class="head-tools">
           <button class="ghost small" @click="selectAllChapters">全选章节</button>
@@ -52,12 +52,18 @@
               <strong>{{ ch.chapterTitle }}</strong>
               <span v-if="ch.intro" class="tag gray">说明章节不参与路径</span>
             </label>
-            <span class="hint">{{ ch.knowledgePoints.length }} 个知识点</span>
+            <div class="chapter-head-right">
+              <span class="hint">{{ ch.knowledgePoints.length }} 个知识点</span>
+              <button v-if="!ch.intro && ch.knowledgePoints.length" class="ghost small"
+                      :disabled="testingChapterId === ch.chapterId" @click="startChapterTest(ch)">
+                {{ testingChapterId === ch.chapterId ? '出题中…' : '开始本章测试' }}
+              </button>
+            </div>
           </div>
           <div v-if="!ch.knowledgePoints.length" class="empty-mini">本章暂无知识点</div>
           <div v-else class="kp-grid">
             <div v-for="(k, idx) in ch.knowledgePoints" :key="k.id" class="kp-card"
-                 :class="stateClass(k)" @click="cycleMastery(k)">
+                 :class="stateClass(k)">
               <div class="kp-status">{{ stateIcon(k, idx) }}</div>
               <div class="kp-info">
                 <div class="kp-name">{{ k.name }}</div>
@@ -175,9 +181,7 @@
                 <div class="step-reason">{{ item.reason }}</div>
                 <div v-if="item.resources && item.resources.length" class="step-res">资料：{{ item.resources.join('、') }}</div>
                 <div class="plan-foot">
-                  <button class="ghost small" @click="cycleMasteryById(item.knowledgePointId)">
-                    状态：{{ masteryText(masteryMap[item.knowledgePointId] ?? item.mastery ?? 0) }}
-                  </button>
+                  <span class="status-pill">状态：{{ masteryText(masteryMap[item.knowledgePointId] ?? item.mastery ?? 0) }}</span>
                 </div>
               </div>
             </div>
@@ -565,20 +569,6 @@ function downloadTeaching() {
   URL.revokeObjectURL(url)
 }
 
-async function cycleMastery(k) {
-  const current = masteryValue(k)
-  const mastery = current >= 80 ? 0 : (current >= 30 ? 90 : 50)
-  try {
-    await http.post('/recommend/records', { knowledgePointId: k.id, mastery })
-    masteryMap.value = { ...masteryMap.value, [k.id]: mastery }
-  } catch (e) { error.value = e.message }
-}
-
-async function cycleMasteryById(id) {
-  const k = knowledgePoints.value.find(x => x.id === id)
-  if (k) await cycleMastery(k)
-}
-
 async function generate() {
   error.value = ''
   if (!selectedChapterIds.value.length) {
@@ -636,12 +626,12 @@ onMounted(async () => {
 .chapter-block.selected { border-color: #b9d4ea; background: #f8fcff; }
 .chapter-block.intro { background: #fafbfc; }
 .chapter-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.chapter-head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .chapter-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .chapter-check input { padding: 0; margin: 0; }
 .chapter-check strong { font-size: 14px; color: #1f4e79; }
 .kp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
-.kp-card { display: flex; align-items: center; gap: 10px; border: 1px solid #e2ecf5; background: #fff; border-radius: 10px; padding: 11px 12px; cursor: pointer; transition: all .15s; }
-.kp-card:hover { border-color: #9fc0dc; background: #f5faff; }
+.kp-card { display: flex; align-items: center; gap: 10px; border: 1px solid #e2ecf5; background: #fff; border-radius: 10px; padding: 11px 12px; transition: all .15s; }
 .kp-card.mastered { border-color: #b7e1c4; background: #f2fbf5; }
 .kp-status { width: 26px; height: 26px; min-width: 26px; border-radius: 50%; background: #e8f1fb; color: #1f4e79; font-size: 12px; font-weight: bold; display: flex; align-items: center; justify-content: center; }
 .kp-card.mastered .kp-status { background: #1e8449; color: #fff; }
@@ -699,6 +689,7 @@ onMounted(async () => {
 .plan-order { width: 22px; height: 22px; border-radius: 50%; background: #e8f1fb; color: #1f4e79; font-size: 11px; font-weight: bold; display: inline-flex; align-items: center; justify-content: center; }
 .plan-tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .plan-foot { margin-top: auto; padding-top: 4px; }
+.status-pill { display: inline-flex; align-items: center; padding: 4px 10px; border: 1px solid #d7e3ee; border-radius: 8px; font-size: 12px; color: #475569; background: #f8fbfe; }
 .timeline { display: flex; flex-direction: column; gap: 12px; }
 .step { display: flex; gap: 12px; }
 .step-rail { display: flex; flex-direction: column; align-items: center; width: 30px; flex-shrink: 0; }

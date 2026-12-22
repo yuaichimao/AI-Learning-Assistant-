@@ -67,6 +67,19 @@ def test_call_logs_and_statistics(client, headers):
     assert stats["aiCallTotal"] == 1
     assert stats["aiCallError"] == 0
 
+    client.post("/api/v1/recommend/records", headers=headers["student"],
+                json={"knowledgePointId": "kp_1", "mastery": 90})
+    overview = client.get("/api/v1/statistics/students", headers=headers["teacher"])
+    assert overview.status_code == 200, overview.text
+    data = overview.json()["data"]
+    assert {c["id"] for c in data["courses"]} == {"CS101", "CS102"}
+    student = next(x for x in data["students"] if x["username"] == "student")
+    assert student["studentNo"] == "2025120382"
+    cs101 = next(x for x in student["courses"] if x["courseId"] == "CS101")
+    assert cs101["total"] == 5 and cs101["mastered"] == 1 and cs101["todo"] == 4
+    assert cs101["progress"] == 20
+    assert client.get("/api/v1/statistics/students", headers=headers["student"]).status_code == 403
+
 
 def test_admin_endpoints_forbidden_for_student(client, headers):
     assert client.get("/api/v1/admin/call-logs", headers=headers["student"]).status_code == 403
