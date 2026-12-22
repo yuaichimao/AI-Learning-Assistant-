@@ -462,7 +462,7 @@ def _llm_evaluate(db: Session, chapter: Chapter, questions: list[dict], answers:
             f"- {r['title']}：{r['content'][:220]}" for r in web_results[:3]
         ) + "\n"
     prompt = (
-        "你是学习与路径推荐 Agent，现在负责评阅学生提交的本章测试。请结合参考答案、课程资料，"
+        "你是路径推荐 Agent，现在负责评阅学生提交的本章测试。请结合参考答案、课程资料，"
         "必要时参考联网检索结果进行批改；不要超纲，不要编造与资料冲突的答案。\n"
         "评分要求：选择题和填空题按参考答案判断对错；简答题按要点覆盖、概念准确性和表达给分；"
         "每道题必须给出 score（0 到该题满分）、correct（是否基本正确）、comment（简要批改意见）、"
@@ -569,7 +569,7 @@ body { margin: 0; background: #eef3f9; color: #172033; font-family: "Microsoft Y
   <div class="hero-inner">
     <div class="breadcrumb">__COURSE__ · __CHAPTER__</div>
     <h1>__CHAPTER__ · 测试批改报告</h1>
-    <div class="chips"><span class="chip">学习与路径推荐 Agent 评阅</span><span class="chip">共 __TOTAL__ 题</span><span class="chip">正确/基本正确 __CORRECT__ 题</span></div>
+    <div class="chips"><span class="chip">路径推荐 Agent 评阅</span><span class="chip">共 __TOTAL__ 题</span><span class="chip">正确/基本正确 __CORRECT__ 题</span></div>
   </div>
 </header>
 <main class="container">
@@ -578,7 +578,7 @@ body { margin: 0; background: #eef3f9; color: #172033; font-family: "Microsoft Y
   </section>
   __MASTERY__
   __ITEMS__
-  <div class="footer">本报告由学习与路径推荐 Agent 结合参考答案、课程资料和智能模型评阅生成，请结合课本与课件核对订正。</div>
+  <div class="footer">本报告由路径推荐 Agent 结合参考答案、课程资料和智能模型评阅生成，请结合课本与课件核对订正。</div>
 </main>
 </body>
 </html>"""

@@ -26,6 +26,8 @@ router = APIRouter(prefix="/api/v1/statistics", tags=["学情统计"])
 @router.get("/learning")
 def learning_stats(db: Session = Depends(get_db), user: User = Depends(require_roles("teacher", "admin"))):
     resources = db.query(CourseResource).all()
+    if user.role == "teacher":
+        resources = [r for r in resources if r.teacher_id == user.id]
     conversations = db.query(AIConversation).count()
     calls = db.query(AICallLog).all()
     avg_latency = round(sum(c.latency_ms for c in calls) / len(calls), 1) if calls else 0

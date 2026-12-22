@@ -74,14 +74,14 @@ backend/
     api/        接口路由
     core/       配置、数据库、认证与初始化
     providers/  大模型 Provider 适配
-    services/   问答、Agent、检索、路径推荐、资源、审批与处理、文档处理
+    services/   问答、Agent、检索、路径推荐、章节测试、资源、审批与处理、文档处理、上传分类、调用日志
   scripts/      课程资料导入脚本
   tests/        pytest 测试
 frontend/
   src/
     api/        请求封装
     router/     路由
-    views/      登录、问答、学习路径、资料库、教师端、管理端
+    views/      登录、问答、学习画像与推荐路径、资料库、收藏夹、教师端、学生学习情况、管理端
 docker-compose.yml
 ```
 

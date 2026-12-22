@@ -175,7 +175,7 @@ def get_profile(db: Session, user, course_id: str) -> dict:
 
 def _reason_for(point: KnowledgePoint, mastery: int, point_map: dict[str, KnowledgePoint],
                 candidate_ids: set[str], chapter_id: str, chapter_title: str,
-                selected_chapter_ids: set[str]) -> str:
+                selected_chapter_ids: set[str], mastery_map: dict | None = None) -> str:
     parts = []
     if chapter_id in selected_chapter_ids:
         parts.append(f"所选章节：{chapter_title}")
@@ -186,7 +186,8 @@ def _reason_for(point: KnowledgePoint, mastery: int, point_map: dict[str, Knowle
     if point.prerequisite_id:
         pre = point_map.get(point.prerequisite_id)
         if pre:
-            suffix = "" if pre.id in candidate_ids else "（已熟练）"
+            pre_mastery = (mastery_map or {}).get(pre.id, 0)
+            suffix = "（已熟练）" if pre_mastery >= MASTERY_THRESHOLD and pre.id not in candidate_ids else ""
             parts.append(f"先修：{pre.name}{suffix}")
     return "；".join(parts)[:190]
 
@@ -498,7 +499,7 @@ def generate_path(db: Session, user, course_id: str, chapter_ids: list[str] | No
             m = mastery.get(p.id, 0)
             cid = kp_chapter.get(p.id, "")
             ch_title = chapter_map.get(cid, {}).get("title", "")
-            reason = _reason_for(p, m, point_map, candidate_ids, cid, ch_title, selected_set)
+            reason = _reason_for(p, m, point_map, candidate_ids, cid, ch_title, selected_set, mastery)
             default_items.append({
                 "knowledgePointId": p.id,
                 "masteryStatus": "review" if m >= REVIEW_THRESHOLD else "todo",
@@ -514,7 +515,7 @@ def generate_path(db: Session, user, course_id: str, chapter_ids: list[str] | No
             m = mastery.get(p.id, 0)
             cid = kp_chapter.get(p.id, "")
             ch_title = chapter_map.get(cid, {}).get("title", "")
-            fallback = _reason_for(p, m, point_map, candidate_ids, cid, ch_title, selected_set)
+            fallback = _reason_for(p, m, point_map, candidate_ids, cid, ch_title, selected_set, mastery)
             reason = agent_reasons.get(p.id) or fallback
             items.append(PathItem(
                 path_id=path.id,

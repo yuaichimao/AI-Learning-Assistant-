@@ -151,23 +151,19 @@ def test_latest_path_and_isolation(client, headers):
 
 
 def test_learning_profile_records(client, headers):
-    save = client.post("/api/v1/recommend/records", headers=headers["student"],
-                       json={"knowledgePointId": "kp_1", "mastery": 90})
-    assert save.status_code == 200
+    # 学生不能手动写掌握度，接口已移除，只保留查询
+    blocked = client.post("/api/v1/recommend/records", headers=headers["student"],
+                          json={"knowledgePointId": "kp_1", "mastery": 90})
+    assert blocked.status_code == 405
     records = client.get("/api/v1/recommend/records?courseId=CS101", headers=headers["student"]).json()["data"]
-    assert records == [{"knowledgePointId": "kp_1", "mastery": 90, "studyMinutes": 0}]
-    path = _create_path(client, headers)
-    assert "kp_1" not in [i["knowledgePointId"] for i in path["items"]]
-    bad = client.post("/api/v1/recommend/records", headers=headers["student"],
-                      json={"knowledgePointId": "kp_missing", "mastery": 80})
-    assert bad.status_code == 404
+    assert records == []
     profile = client.get("/api/v1/recommend/profile?courseId=CS101", headers=headers["student"]).json()["data"]
     assert len(profile["chapters"]) == 5
     first_kp = profile["chapters"][0]["knowledgePoints"][0]
     assert first_kp["name"] == "线性表"
-    assert first_kp["masteryStatus"] == "mastered"
-    assert first_kp["statusText"] == "熟练"
-    assert profile["summary"]["mastered"] == 1
+    assert first_kp["masteryStatus"] == "todo"
+    assert first_kp["statusText"] == "未掌握"
+    assert profile["summary"]["mastered"] == 0
 
 
 def test_selected_chapter_path_keeps_prerequisite_chain(client, headers):
@@ -185,8 +181,12 @@ def test_selected_chapter_path_keeps_prerequisite_chain(client, headers):
 
 
 def test_partial_mastery_marked_for_review(client, headers):
-    client.post("/api/v1/recommend/records", headers=headers["student"],
-                json={"knowledgePointId": "kp_2", "mastery": 50})
+    db = SessionLocal()
+    try:
+        db.add(LearningRecord(student_id="u_student", knowledge_point_id="kp_2", mastery=50))
+        db.commit()
+    finally:
+        db.close()
     data = _create_path(client, headers)
     item = next(i for i in data["items"] if i["knowledgePointId"] == "kp_2")
     assert item["mastery"] == 50

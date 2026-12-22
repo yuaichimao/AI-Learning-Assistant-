@@ -103,7 +103,7 @@
         <div class="agent-advice-title">路径推荐 Agent 建议</div>
         <p>{{ path.advice }}</p>
         <span v-if="path.agentMode === 'rule'" class="hint">当前未连接真实大模型，使用规则规划；在管理端配置 DeepSeek 后会由大模型生成排序和理由。</span>
-        <span class="hint">需要详细学习某一章时，可点击阶段标题旁的“生成本章教学HTML”；也可以点击“开始本章测试”做题并让学习与路径推荐 Agent 评阅。</span>
+        <span class="hint">需要详细学习某一章时，可点击阶段标题旁的“生成本章教学HTML”；也可以点击“开始本章测试”做题并让路径推荐 Agent 评阅。</span>
       </div>
 
       <div v-if="path && path.items && path.items.length" class="path-summary">
@@ -124,7 +124,7 @@
         <div v-if="!path.items || !path.items.length" class="empty-path">
           <div class="empty-badge">完成</div>
           <strong>所选章节知识点都已达到熟练状态</strong>
-          <span>调整部分知识点状态或选择其他章节后，可以重新生成学习路径。</span>
+          <span>完成新的章节测试或选择其他章节后，可以重新生成学习路径。</span>
         </div>
 
         <div v-else>
@@ -215,7 +215,7 @@
         <div class="teaching-head">
           <div>
             <strong>{{ activeTest.title }}</strong>
-            <span class="hint">共 {{ activeTest.questions.length }} 题 · 提交后由学习与路径推荐 Agent 评阅</span>
+            <span class="hint">共 {{ activeTest.questions.length }} 题 · 提交后由路径推荐 Agent 评阅</span>
           </div>
           <div class="teaching-actions">
             <button class="ghost small" :disabled="testSubmitting" @click="closeTest">关闭</button>
@@ -245,7 +245,7 @@
         <div class="test-foot">
           <span class="hint">提交后不能修改，评阅完成后可下载批改 HTML 查看批改与订正。</span>
           <button class="primary" :disabled="testSubmitting" @click="submitChapterTest">
-            {{ testSubmitting ? '学习与路径推荐 Agent 正在评阅…' : '提交测试' }}
+            {{ testSubmitting ? '路径推荐 Agent 正在评阅…' : '提交测试' }}
           </button>
         </div>
       </div>

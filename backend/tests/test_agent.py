@@ -1,5 +1,7 @@
 import httpx
 
+from app.core.database import SessionLocal
+from app.models import LearningRecord
 from app.services import agent_service
 
 
@@ -43,8 +45,12 @@ def test_agent_path_intent(client, headers):
 
 
 def test_agent_profile_intent(client, headers):
-    client.post("/api/v1/recommend/records", headers=headers["student"],
-                json={"knowledgePointId": "kp_1", "mastery": 90})
+    db = SessionLocal()
+    try:
+        db.add(LearningRecord(student_id="u_student", knowledge_point_id="kp_1", mastery=90))
+        db.commit()
+    finally:
+        db.close()
     resp = client.post("/api/v1/qa/ask", headers=headers["student"],
                        json={"courseId": "CS101", "question": "查看我的学习画像"})
     data = resp.json()["data"]

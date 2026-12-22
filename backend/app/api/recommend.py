@@ -5,7 +5,7 @@ from app.core.database import get_db
 from app.core.deps import require_roles
 from app.core.errors import AppError, ok
 from app.models import KnowledgePoint, LearningRecord, User
-from app.schemas import ChapterTestSubmitRequest, LearningRecordRequest, RecommendRequest
+from app.schemas import ChapterTestSubmitRequest, RecommendRequest
 from app.services import chapter_test_service, recommend_service
 
 router = APIRouter(prefix="/api/v1/recommend", tags=["学习路径"])
@@ -71,20 +71,3 @@ def learning_records(courseId: str | None = Query(default=None), db: Session = D
     ])
 
 
-@router.post("/records")
-def save_learning_record(req: LearningRecordRequest, db: Session = Depends(get_db),
-                         user: User = Depends(require_roles("student"))):
-    if not db.get(KnowledgePoint, req.knowledgePointId):
-        raise AppError("知识点不存在", 404)
-    mastery = max(0, min(100, req.mastery))
-    row = db.query(LearningRecord).filter(
-        LearningRecord.student_id == user.id,
-        LearningRecord.knowledge_point_id == req.knowledgePointId,
-    ).first()
-    if row:
-        row.mastery = mastery
-    else:
-        row = LearningRecord(student_id=user.id, knowledge_point_id=req.knowledgePointId, mastery=mastery)
-        db.add(row)
-    db.commit()
-    return ok({"knowledgePointId": req.knowledgePointId, "mastery": mastery})

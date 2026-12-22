@@ -1,3 +1,6 @@
+from app.core.database import SessionLocal
+from app.models import CourseResource, LearningRecord
+
 def test_ai_config_masks_api_key(client, headers):
     initial = client.get("/api/v1/admin/ai-config", headers=headers["admin"]).json()["data"]
     assert initial["provider"] == "mock"
@@ -36,7 +39,6 @@ def test_ai_config_masks_api_key(client, headers):
     reloaded = client.get("/api/v1/admin/ai-config", headers=headers["admin"]).json()["data"]
     assert reloaded["provider"] == "mock" and reloaded["model"] == "mock-model"
     assert reloaded["timeout"] == 30
-    from app.core.database import SessionLocal
     from app.models import AIConfig
     db = SessionLocal()
     try:
@@ -62,16 +64,27 @@ def test_call_logs_and_statistics(client, headers):
     assert logs[0]["agent"] == "chat" and logs[0]["agentText"] == "对话式 Agent"
     assert logs[0]["username"] == "student" and logs[0]["userRoleText"] == "学生"
 
+    db = SessionLocal()
+    try:
+        db.add(CourseResource(
+            id="r_other_teacher", chapter_id="ch_1", course_id="CS101", teacher_id="u_admin",
+            title="其他教师资源", file_type="md", file_size=10, content="其他教师内容",
+            status="approved", index_status="indexed", kb_version=1,
+        ))
+        db.commit()
+    finally:
+        db.close()
     stats = client.get("/api/v1/statistics/learning", headers=headers["teacher"]).json()["data"]
     assert stats["resourceTotal"] == 6
     assert stats["resourceApproved"] == 6
+    admin_stats = client.get("/api/v1/statistics/learning", headers=headers["admin"]).json()["data"]
+    assert admin_stats["resourceTotal"] == 7 and admin_stats["resourceApproved"] == 7
     assert stats["conversationTotal"] == 1
     assert stats["aiCallTotal"] == 1
     assert stats["aiCallError"] == 0
 
     import time
     from types import SimpleNamespace
-    from app.core.database import SessionLocal
     from app.services.ai_log_service import log_ai_call
     db = SessionLocal()
     try:
@@ -88,8 +101,12 @@ def test_call_logs_and_statistics(client, headers):
     assert approval_log["agentText"] == "审批与处理 Agent" and approval_log["username"] == "admin"
     assert approval_log["sceneText"] == "资源审批与处理"
 
-    client.post("/api/v1/recommend/records", headers=headers["student"],
-                json={"knowledgePointId": "kp_1", "mastery": 90})
+    db = SessionLocal()
+    try:
+        db.add(LearningRecord(student_id="u_student", knowledge_point_id="kp_1", mastery=90))
+        db.commit()
+    finally:
+        db.close()
     overview = client.get("/api/v1/statistics/students", headers=headers["teacher"])
     assert overview.status_code == 200, overview.text
     data = overview.json()["data"]

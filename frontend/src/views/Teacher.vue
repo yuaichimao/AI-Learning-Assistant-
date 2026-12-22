@@ -2,7 +2,7 @@
   <div class="card">
     <h2>资料上传</h2>
     <div class="stats" v-if="stats">
-      <span class="tag green">已审核资源 {{ stats.resourceApproved }}/{{ stats.resourceTotal }}</span>
+      <span class="tag green">已通过资源 {{ stats.resourceApproved }}/{{ stats.resourceTotal }}</span>
       <span class="tag">审批与处理中 {{ stats.resourcePending }}</span>
       <span class="tag gray">我的上传 {{ mine.length }} 份</span>
     </div>
