@@ -3,9 +3,8 @@
     <h2>教师端</h2>
     <div class="stats" v-if="stats">
       <span class="tag green">已审核资源 {{ stats.resourceApproved }}/{{ stats.resourceTotal }}</span>
-      <span class="tag">问答会话 {{ stats.conversationTotal }}</span>
-      <span class="tag">AI 调用 {{ stats.aiCallTotal }} 次</span>
-      <span class="tag gray">平均 {{ stats.aiAvgLatencyMs }} ms</span>
+      <span class="tag">审批与处理中 {{ stats.resourcePending }}</span>
+      <span class="tag gray">我的上传 {{ mine.length }} 份</span>
     </div>
 
     <h3>上传课程资源</h3>
