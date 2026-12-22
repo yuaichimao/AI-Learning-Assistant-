@@ -96,7 +96,7 @@
         <div class="agent-advice-title">路径推荐 Agent 建议</div>
         <p>{{ path.advice }}</p>
         <span v-if="path.agentMode === 'rule'" class="hint">当前未连接真实大模型，使用规则规划；在管理端配置 DeepSeek 后会由大模型生成排序和理由。</span>
-        <span class="hint">需要详细学习某一章时，可点击阶段标题旁的“Agent 生成本章教学 HTML”，一次生成覆盖本章全部知识点的章节教学页面。</span>
+        <span class="hint">需要详细学习某一章时，可点击阶段标题旁的“生成本章教学HTML”；也可以点击“开始本章测试”做题并让学习与路径推荐 Agent 评阅。</span>
       </div>
 
       <div v-if="path && path.items && path.items.length" class="path-summary">
@@ -149,7 +149,10 @@
                 <span class="hint">{{ stage.totalSteps }} 个知识点 · 约 {{ stage.totalMinutes }} 分钟 · 建议 {{ stage.estimatedDays }} 天（每天约 60 分钟）</span>
                 <div class="stage-res-actions">
                   <button class="ghost small" :disabled="teachingLoadingId === stage.chapterId" @click="generateTeaching(stage)">
-                    {{ teachingLoadingId === stage.chapterId ? 'Agent 生成中…' : 'Agent 生成本章教学 HTML' }}
+                    {{ teachingLoadingId === stage.chapterId ? '生成中…' : '生成本章教学HTML' }}
+                  </button>
+                  <button class="ghost small" :disabled="testingChapterId === stage.chapterId" @click="startChapterTest(stage)">
+                    {{ testingChapterId === stage.chapterId ? '出题中…' : '开始本章测试' }}
                   </button>
                   <button v-for="res in (stage.resources || [])" :key="res.id" class="ghost small" @click="downloadChapterResource(res)">
                     下载章节资料{{ stage.resources.length > 1 ? '：' + res.title : '' }}
@@ -200,6 +203,64 @@
         <iframe class="teaching-frame" :srcdoc="teachingHtml" sandbox="" title="教学 HTML 预览"></iframe>
       </div>
     </div>
+
+    <div v-if="activeTest" class="teaching-mask" @click.self="closeTest">
+      <div class="teaching-dialog card test-dialog">
+        <div class="teaching-head">
+          <div>
+            <strong>{{ activeTest.title }}</strong>
+            <span class="hint">共 {{ activeTest.questions.length }} 题 · 提交后由学习与路径推荐 Agent 评阅</span>
+          </div>
+          <div class="teaching-actions">
+            <button class="ghost small" :disabled="testSubmitting" @click="closeTest">关闭</button>
+          </div>
+        </div>
+        <div class="test-body">
+          <p v-if="testError" class="msg">{{ testError }}</p>
+          <div v-for="(q, idx) in activeTest.questions" :key="q.id" class="test-q">
+            <div class="test-q-head">
+              <span class="test-q-no">{{ idx + 1 }}</span>
+              <span class="tag">{{ q.typeText }}</span>
+              <span class="hint">{{ q.maxScore }} 分</span>
+            </div>
+            <div class="test-q-text">{{ q.question }}</div>
+            <div v-if="q.type === 'choice'" class="test-options">
+              <label v-for="opt in (q.options || [])" :key="opt.value" class="test-option">
+                <input type="radio" :name="'test-' + q.id" :value="opt.value" v-model="testAnswers[q.id]" />
+                <span>{{ opt.value }}. {{ opt.text }}</span>
+              </label>
+            </div>
+            <div v-else-if="q.type === 'fill'" class="test-input-row">
+              <input v-model="testAnswers[q.id]" placeholder="请输入答案" />
+            </div>
+            <textarea v-else v-model="testAnswers[q.id]" rows="4" placeholder="请输入你的解答"></textarea>
+          </div>
+        </div>
+        <div class="test-foot">
+          <span class="hint">提交后不能修改，评阅完成后可下载批改 HTML 查看批改与订正。</span>
+          <button class="primary" :disabled="testSubmitting" @click="submitChapterTest">
+            {{ testSubmitting ? '学习与路径推荐 Agent 正在评阅…' : '提交测试' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="testReportHtml" class="teaching-mask" @click.self="closeReport">
+      <div class="teaching-dialog card">
+        <div class="teaching-head">
+          <div>
+            <strong>{{ testReportTitle }}</strong>
+            <span class="hint">测试批改报告 · 得分 {{ testReportScore }}</span>
+          </div>
+          <div class="teaching-actions">
+            <button class="ghost small" @click="openReportWindow">新窗口打开</button>
+            <button class="primary small" @click="downloadReport">下载批改 HTML</button>
+            <button class="ghost small" @click="closeReport">关闭</button>
+          </div>
+        </div>
+        <iframe class="teaching-frame" :srcdoc="testReportHtml" sandbox="" title="测试批改报告预览"></iframe>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -220,6 +281,15 @@ const teachingTitle = ref('')
 const teachingFilename = ref('教学页面.html')
 const teachingLoadingId = ref('')
 const teachingMeta = ref('')
+const testingChapterId = ref('')
+const activeTest = ref(null)
+const testAnswers = ref({})
+const testSubmitting = ref(false)
+const testError = ref('')
+const testReportHtml = ref('')
+const testReportTitle = ref('')
+const testReportFilename = ref('批改报告.html')
+const testReportScore = ref(0)
 
 const knowledgePoints = computed(() =>
   (profile.value.chapters || []).flatMap(ch => ch.knowledgePoints || [])
@@ -391,6 +461,82 @@ async function generateTeaching(stage) {
   } finally {
     teachingLoadingId.value = ''
   }
+}
+
+
+async function startChapterTest(stage) {
+  error.value = ''
+  if (!stage.chapterId) {
+    error.value = '当前阶段未关联章节'
+    return
+  }
+  testingChapterId.value = stage.chapterId
+  try {
+    const data = await http.post(`/recommend/chapters/${stage.chapterId}/tests`)
+    activeTest.value = data
+    testReportHtml.value = ''
+    testError.value = ''
+    const map = {}
+    for (const q of (data.questions || [])) map[q.id] = ''
+    testAnswers.value = map
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    testingChapterId.value = ''
+  }
+}
+
+async function submitChapterTest() {
+  if (!activeTest.value || testSubmitting.value) return
+  testSubmitting.value = true
+  testError.value = ''
+  try {
+    const data = await http.post(`/recommend/tests/${activeTest.value.testId}/submit`, {
+      answers: testAnswers.value,
+    })
+    testReportHtml.value = data.html || ''
+    testReportTitle.value = data.title || activeTest.value.title || '测试批改报告'
+    testReportFilename.value = data.filename || '测试批改报告.html'
+    testReportScore.value = data.score ?? 0
+    activeTest.value = null
+    testAnswers.value = {}
+  } catch (e) {
+    testError.value = e.message
+  } finally {
+    testSubmitting.value = false
+  }
+}
+
+function closeTest() {
+  if (testSubmitting.value) return
+  activeTest.value = null
+  testAnswers.value = {}
+  testError.value = ''
+}
+
+function closeReport() {
+  testReportHtml.value = ''
+}
+
+function reportBlobUrl() {
+  return URL.createObjectURL(new Blob([testReportHtml.value], { type: 'text/html;charset=utf-8' }))
+}
+
+function openReportWindow() {
+  const url = reportBlobUrl()
+  window.open(url, '_blank', 'noopener')
+  setTimeout(() => URL.revokeObjectURL(url), 30000)
+}
+
+function downloadReport() {
+  const url = reportBlobUrl()
+  const a = document.createElement('a')
+  a.href = url
+  a.download = testReportFilename.value || '测试批改报告.html'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
 }
 
 function closeTeaching() {
@@ -573,6 +719,17 @@ onMounted(async () => {
 .teaching-head strong { font-size: 16px; color: #1f4e79; margin-right: 8px; }
 .teaching-actions { display: flex; gap: 6px; align-items: center; }
 .teaching-frame { flex: 1; width: 100%; border: 1px solid #dce8f3; border-radius: 10px; background: #fff; }
+.test-dialog { height: min(820px, 92vh); }
+.test-body { flex: 1; overflow-y: auto; padding-right: 4px; }
+.test-q { border: 1px solid #e3ebf3; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; background: #fbfdff; }
+.test-q-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.test-q-no { width: 24px; height: 24px; border-radius: 50%; background: #1f4e79; color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.test-q-text { font-weight: 600; margin-bottom: 8px; white-space: pre-wrap; line-height: 1.7; }
+.test-options { display: flex; flex-direction: column; gap: 7px; }
+.test-option { display: flex; align-items: flex-start; gap: 7px; font-size: 14px; color: #334155; cursor: pointer; }
+.test-option input { margin-top: 4px; }
+.test-q input:not([type=radio]), .test-q textarea { width: 100%; border: 1px solid #d7e3ee; border-radius: 8px; padding: 8px 10px; font-family: inherit; font-size: 14px; }
+.test-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 @media (max-width: 760px) {
   .progress-box { width: 100%; }
   .path-summary { grid-template-columns: repeat(2, 1fr); }

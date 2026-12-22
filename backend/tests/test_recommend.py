@@ -1,5 +1,7 @@
+import json
+
 from app.core.database import SessionLocal
-from app.models import LearningRecord
+from app.models import ChapterTest, LearningRecord
 
 
 def _create_path(client, headers, course_id="CS101", chapter_ids=None):
@@ -91,6 +93,34 @@ def test_path_stages_and_estimated_days(client, headers):
     chapter_html = chapter_data["html"]
     assert "章节教学讲解" in chapter_html and "线性表" in chapter_html and "链表操作" in chapter_html
     assert chapter_data["filename"].endswith(".html")
+
+    # 章节测试：生成题目 -> 学生提交 -> 学习与路径推荐 Agent 评阅 -> 下载批改 HTML
+    started = client.post("/api/v1/recommend/chapters/ch_1/tests", headers=headers["student"])
+    assert started.status_code == 200, started.text
+    test_data = started.json()["data"]
+    assert test_data["testId"] and test_data["questions"]
+    assert {"choice", "fill", "short"} <= {q["type"] for q in test_data["questions"]}
+    assert all("answer" not in q and "referenceAnswer" not in q for q in test_data["questions"])
+
+    db = SessionLocal()
+    try:
+        row = db.get(ChapterTest, test_data["testId"])
+        full_questions = json.loads(row.questions)
+    finally:
+        db.close()
+    answers = {
+        q["id"]: (q["answer"] if q["type"] == "choice" else q["referenceAnswer"])
+        for q in full_questions
+    }
+    submitted = client.post(f"/api/v1/recommend/tests/{test_data['testId']}/submit",
+                            headers=headers["student"], json={"answers": answers})
+    assert submitted.status_code == 200, submitted.text
+    report = submitted.json()["data"]
+    assert report["score"] == 100
+    assert "测试批改报告" in report["html"] and "参考答案" in report["html"]
+    assert "订正与解析" in report["html"]
+    fetched = client.get(f"/api/v1/recommend/tests/{test_data['testId']}/report-html", headers=headers["student"])
+    assert fetched.status_code == 200 and fetched.json()["data"]["score"] == 100
     path_id = data["pathId"]
     removed = client.post(f"/api/v1/recommend/path/{path_id}/favorite", headers=headers["student"])
     assert removed.status_code in {404, 405}

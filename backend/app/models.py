@@ -177,6 +177,23 @@ class Feedback(Base):
     created_at = Column(DateTime, default=now)
 
 
+class ChapterTest(Base):
+    __tablename__ = "chapter_test"
+    id = Column(String(32), primary_key=True)
+    student_id = Column(String(32), ForeignKey("user.id"), nullable=False, index=True)
+    course_id = Column(String(32), ForeignKey("course.id"), nullable=False)
+    chapter_id = Column(String(32), ForeignKey("chapter.id"), nullable=False)
+    title = Column(String(128), default="")
+    status = Column(String(16), default="ready")
+    mode = Column(String(16), default="template")
+    questions = Column(Text, default="[]")
+    answers = Column(Text, default="{}")
+    evaluation = Column(Text, default="")
+    created_at = Column(DateTime, default=now)
+    submitted_at = Column(DateTime, nullable=True)
+    evaluated_at = Column(DateTime, nullable=True)
+
+
 class Favorite(Base):
     __tablename__ = "favorite"
     __table_args__ = (UniqueConstraint("student_id", "target_type", "target_id"),)
@@ -229,5 +246,5 @@ TABLES = [
     "user", "student", "teacher", "admin", "course", "chapter", "knowledge_point",
     "course_resource", "resource_knowledge_point", "faq", "ai_conversation",
     "chat_message", "learning_path", "path_item", "learning_record", "feedback",
-    "favorite", "audit_record", "ai_config", "ai_call_log",
+    "favorite", "audit_record", "ai_config", "ai_call_log", "chapter_test",
 ]

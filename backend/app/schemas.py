@@ -28,6 +28,10 @@ class RecommendRequest(BaseModel):
     chapterIds: list[str] | None = None
 
 
+class ChapterTestSubmitRequest(BaseModel):
+    answers: dict[str, str] = Field(default_factory=dict)
+
+
 class AuditRequest(BaseModel):
     targetType: str = "resource"
     targetId: str

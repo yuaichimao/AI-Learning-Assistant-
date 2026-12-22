@@ -5,8 +5,8 @@ from app.core.database import get_db
 from app.core.deps import require_roles
 from app.core.errors import AppError, ok
 from app.models import KnowledgePoint, LearningRecord, User
-from app.schemas import LearningRecordRequest, RecommendRequest
-from app.services import recommend_service
+from app.schemas import ChapterTestSubmitRequest, LearningRecordRequest, RecommendRequest
+from app.services import chapter_test_service, recommend_service
 
 router = APIRouter(prefix="/api/v1/recommend", tags=["学习路径"])
 
@@ -38,6 +38,24 @@ def generate_teaching_html(kp_id: str, db: Session = Depends(get_db),
 def generate_chapter_teaching_html(chapter_id: str, db: Session = Depends(get_db),
                                    user: User = Depends(require_roles("student"))):
     return ok(recommend_service.generate_chapter_teaching_html(db, user, chapter_id), "章节教学页面已生成")
+
+
+@router.post("/chapters/{chapter_id}/tests")
+def generate_chapter_test(chapter_id: str, db: Session = Depends(get_db),
+                          user: User = Depends(require_roles("student"))):
+    return ok(chapter_test_service.generate_chapter_test(db, user, chapter_id), "本章测试已生成")
+
+
+@router.post("/tests/{test_id}/submit")
+def submit_chapter_test(test_id: str, req: ChapterTestSubmitRequest, db: Session = Depends(get_db),
+                        user: User = Depends(require_roles("student"))):
+    return ok(chapter_test_service.submit_chapter_test(db, user, test_id, req.answers), "测试已提交并完成评阅")
+
+
+@router.get("/tests/{test_id}/report-html")
+def get_test_report(test_id: str, db: Session = Depends(get_db),
+                    user: User = Depends(require_roles("student"))):
+    return ok(chapter_test_service.get_test_report(db, user, test_id), "测试批改报告")
 
 
 @router.get("/records")

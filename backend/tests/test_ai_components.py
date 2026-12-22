@@ -16,8 +16,8 @@ from app.services.retrieval_service import (
 from app.services.recommend_service import _topological_order
 
 
-def test_schema_has_20_designed_tables():
-    assert len(TABLES) == 20
+def test_schema_has_21_designed_tables():
+    assert len(TABLES) == 21
     from app.core.database import Base
     from app import models  # noqa: F401
     assert set(TABLES) <= set(Base.metadata.tables.keys())
