@@ -6,7 +6,7 @@
         <p class="hint">可查看全部课程已审核资料，支持按课程、资料分类（课件/课本/习题）筛选和关键词搜索。</p>
       </div>
       <div class="head-actions">
-        <button class="ghost small" @click="router.push('/favorites')">我的收藏</button>
+        <button v-if="isStudent" class="ghost small" @click="router.push('/favorites')">我的收藏</button>
         <span class="tag">共 {{ resources.length }} 份资料</span>
       </div>
     </div>
@@ -41,7 +41,7 @@
         <div class="res-meta">知识库版本 v{{ r.kbVersion }} · {{ r.indexStatus === 'indexed' ? '已进入知识库' : '未索引' }}</div>
       </div>
       <div class="res-actions">
-        <button class="ghost small" @click="toggleFavorite(r)">{{ favIds.has(r.id) ? '已收藏' : '收藏' }}</button>
+        <button v-if="isStudent" class="ghost small" @click="toggleFavorite(r)">{{ favIds.has(r.id) ? '已收藏' : '收藏' }}</button>
         <button class="ghost small" @click="downloadResource(r)">下载</button>
       </div>
     </div>
@@ -55,6 +55,7 @@ import { useRouter } from 'vue-router'
 import http from '../api/http'
 
 const router = useRouter()
+const isStudent = (localStorage.getItem('role') || '') === 'student'
 
 const courses = ref([])
 const courseId = ref('')
@@ -118,7 +119,7 @@ async function downloadResource(r) {
 onMounted(async () => {
   try {
     courses.value = await http.get('/courses')
-    await Promise.all([load(), loadFavorites()])
+    await Promise.all([load(), isStudent ? loadFavorites() : Promise.resolve()])
   } catch (e) { error.value = e.message }
 })
 </script>
