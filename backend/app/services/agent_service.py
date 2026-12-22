@@ -250,7 +250,7 @@ class AgentService:
         )
 
     def _tool_path(self, course: Course, question: str, history) -> tuple:
-        data = recommend_service.generate_path(self.db, self.user, course.id, goal=question)
+        data = recommend_service.generate_path(self.db, self.user, course.id)
         items = data.get("items", [])
         if items:
             lines = [f"{it['order']}. {it['knowledgePointName']}：{it['reason']}" for it in items]

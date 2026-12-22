@@ -2,9 +2,11 @@ from app.core.database import SessionLocal
 from app.models import LearningRecord
 
 
-def _create_path(client, headers, course_id="CS101", goal=""):
-    resp = client.post("/api/v1/recommend/path", headers=headers["student"],
-                       json={"courseId": course_id, "goal": goal})
+def _create_path(client, headers, course_id="CS101", chapter_ids=None):
+    payload = {"courseId": course_id}
+    if chapter_ids is not None:
+        payload["chapterIds"] = chapter_ids
+    resp = client.post("/api/v1/recommend/path", headers=headers["student"], json=payload)
     assert resp.status_code == 200, resp.text
     return resp.json()["data"]
 
@@ -108,17 +110,18 @@ def test_learning_profile_records(client, headers):
     assert profile["summary"]["mastered"] == 1
 
 
-def test_goal_targeted_path_keeps_prerequisite_chain(client, headers):
-    data = _create_path(client, headers, goal="掌握二叉树")
-    assert data["goalMatched"] is True
+def test_selected_chapter_path_keeps_prerequisite_chain(client, headers):
+    data = _create_path(client, headers, chapter_ids=["ch_3"])
+    assert data["selectedChapterIds"] == ["ch_3"]
+    assert data["summary"]["selectedChapters"] == 1
     ids = [item["knowledgePointId"] for item in data["items"]]
     assert set(ids) == {"kp_1", "kp_3"}
     assert ids.index("kp_1") < ids.index("kp_3")
     target = next(i for i in data["items"] if i["knowledgePointId"] == "kp_3")
-    assert "目标相关" in target["reason"]
+    assert "所选章节" in target["reason"]
     assert target["estimatedMinutes"] > 0
     assert target["resources"]
-    assert data["summary"]["goalMatched"] is True
+    assert data["advice"]
 
 
 def test_partial_mastery_marked_for_review(client, headers):

@@ -25,7 +25,7 @@ class AskRequest(BaseModel):
 
 class RecommendRequest(BaseModel):
     courseId: str
-    goal: str = ""
+    chapterIds: list[str] | None = None
 
 
 class AuditRequest(BaseModel):

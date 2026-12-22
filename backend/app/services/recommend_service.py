@@ -1,5 +1,4 @@
 import json
-import re
 import uuid
 from collections import defaultdict, deque
 
@@ -21,11 +20,6 @@ from app.providers import MockProvider, ProviderError
 MASTERY_THRESHOLD = 80
 REVIEW_THRESHOLD = 30
 INTRO_KEYWORDS = ("课程说明", "课程介绍", "前言")
-GOAL_ACTION_WORDS = (
-    "掌握", "学习", "了解", "熟悉", "复习", "准备", "考试", "通过", "课程",
-    "章节", "重点", "内容", "知识", "想要", "希望", "学会", "路径", "制定",
-    "帮我", "推荐", "规划", "怎么", "如何", "一下",
-)
 STATUS_TEXT = {"todo": "未掌握", "review": "不熟练", "mastered": "熟练"}
 
 
@@ -35,6 +29,10 @@ def _mastery_state(mastery: int) -> str:
     if mastery >= REVIEW_THRESHOLD:
         return "review"
     return "todo"
+
+
+def _is_intro_title(title: str) -> bool:
+    return any(k in (title or "") for k in INTRO_KEYWORDS)
 
 
 def _topological_order(points: list[KnowledgePoint], priority_order: dict | None = None) -> list[KnowledgePoint]:
@@ -123,63 +121,6 @@ def _mastery_map(db: Session, user, kp_ids: list[str]) -> dict[str, int]:
     return {r.knowledge_point_id: r.mastery for r in rows}
 
 
-def _goal_terms(goal: str) -> list[str]:
-    text = goal or ""
-    if not text.strip():
-        return []
-    for word in GOAL_ACTION_WORDS:
-        text = text.replace(word, " ")
-    text = re.sub(r"[，,。；;、：:（）()/\s]+", " ", text)
-    terms = []
-    for phrase in text.split():
-        phrase = phrase.strip()
-        if not phrase:
-            continue
-        if phrase not in terms:
-            terms.append(phrase)
-        for part in re.split(r"[和与及]", phrase):
-            part = part.strip()
-            if part and part not in terms:
-                terms.append(part)
-    return terms[:6]
-
-
-def _goal_targets(points: list[KnowledgePoint], resources: dict, goal: str) -> set[str]:
-    terms = _goal_terms(goal)
-    if not terms:
-        return set()
-    # 名称命中优先：避免课件正文中偶然提到某个词就抢走目标知识点
-    name_scores = {}
-    for p in points:
-        name = (p.name or "").lower()
-        score = 0
-        for term in terms:
-            t = term.lower()
-            if t == name:
-                score += len(term) * 20
-            elif t in name:
-                score += len(term) * 10
-        if score > 0:
-            name_scores[p.id] = score
-    if name_scores:
-        best = max(name_scores.values())
-        return {pid for pid, sc in name_scores.items() if sc == best}
-    content_scores = {}
-    for p in points:
-        parts = []
-        for r in resources.get(p.id, []):
-            parts.append(r.title or "")
-            parts.append((r.content or "")[:2000])
-        haystack = " ".join(parts).lower()
-        score = sum(len(term) for term in terms if len(term) >= 2 and term.lower() in haystack)
-        if score > 0:
-            content_scores[p.id] = score
-    if not content_scores:
-        return set()
-    best = max(content_scores.values())
-    return {pid for pid, sc in content_scores.items() if sc == best}
-
-
 def get_profile(db: Session, user, course_id: str) -> dict:
     course = db.get(Course, course_id)
     if not course:
@@ -213,6 +154,7 @@ def get_profile(db: Session, user, course_id: str) -> dict:
             "chapterId": ch.id,
             "chapterTitle": ch.title,
             "orderNo": ch.order_no,
+            "intro": _is_intro_title(ch.title),
             "knowledgePoints": kp_views,
         })
     return {
@@ -223,15 +165,14 @@ def get_profile(db: Session, user, course_id: str) -> dict:
     }
 
 
-def _is_intro(point: KnowledgePoint) -> bool:
-    return any(k in (point.name or "") for k in INTRO_KEYWORDS)
-
-
-def _reason_for(point: KnowledgePoint, mastery: int, targets: set[str], point_map: dict[str, KnowledgePoint],
-                candidate_ids: set[str], goal: str) -> str:
+def _reason_for(point: KnowledgePoint, mastery: int, point_map: dict[str, KnowledgePoint],
+                candidate_ids: set[str], chapter_id: str, chapter_title: str,
+                selected_chapter_ids: set[str]) -> str:
     parts = []
-    if point.id in targets:
-        parts.append(f"目标相关：命中学习目标「{goal.strip()}」，建议重点掌握")
+    if chapter_id in selected_chapter_ids:
+        parts.append(f"所选章节：{chapter_title}")
+    else:
+        parts.append(f"先修章节：{chapter_title}")
     if REVIEW_THRESHOLD <= mastery < MASTERY_THRESHOLD:
         parts.append(f"不熟练（{mastery}%），建议先复习巩固")
     if point.prerequisite_id:
@@ -239,19 +180,16 @@ def _reason_for(point: KnowledgePoint, mastery: int, targets: set[str], point_ma
         if pre:
             suffix = "" if pre.id in candidate_ids else "（已熟练）"
             parts.append(f"先修：{pre.name}{suffix}")
-    if not parts:
-        parts.append("按先修顺序推荐")
     return "；".join(parts)[:190]
 
 
-def _default_advice(goal_matched: bool, goal: str, items: list[dict], review_count: int) -> str:
+def _default_advice(selected_titles: list[str], items: list[dict], review_count: int) -> str:
     if not items:
-        return "当前课程的候选知识点都已达到熟练状态，暂无需要安排的学习步骤。"
-    if goal_matched:
-        return f"路径推荐 Agent 根据学习目标「{goal.strip()}」安排了 {len(items)} 个步骤：先补齐前置知识，再重点突破目标相关知识点。"
+        return "所选章节的知识点都已完成或达到熟练状态，暂无需要安排的步骤。"
+    chapter_text = f"所选 {len(selected_titles)} 个章节" if selected_titles else "课程章节"
     if review_count:
-        return f"路径推荐 Agent 结合学习画像安排了 {len(items)} 个步骤，其中 {review_count} 个不熟练知识点安排了复习巩固，其余按课程先修顺序学习。"
-    return f"路径推荐 Agent 按课程先修顺序为你整理了 {len(items)} 个学习步骤，并按章节标明了先修关系。"
+        return f"路径推荐 Agent 已按{chapter_text}安排 {len(items)} 个步骤，其中 {review_count} 个不熟练知识点安排了复习巩固，并按先修关系补充了必要的前置知识点。"
+    return f"路径推荐 Agent 已按{chapter_text}和知识点先修关系整理 {len(items)} 个学习步骤，每个步骤附有章节归属和学习理由。"
 
 
 def _parse_agent_json(text: str) -> dict | None:
@@ -265,18 +203,16 @@ def _parse_agent_json(text: str) -> dict | None:
         return None
 
 
-def _agent_plan(db: Session, course: Course, goal: str, candidates: list[KnowledgePoint],
-                mastery: dict, resources: dict, kp_chapter: dict, chapters: dict,
-                targets: set[str], default_items: list[dict]) -> tuple[list[KnowledgePoint], dict, str, str]:
+def _agent_plan(db: Session, course: Course, selected_titles: list[str], candidates: list[KnowledgePoint],
+                mastery: dict, kp_chapter: dict, chapters: dict, default_items: list[dict]) -> tuple[list[KnowledgePoint], dict, str, str]:
     """真实模型下由路径推荐 Agent 调整顺序、理由和建议；Mock 或失败时返回规则结果。"""
     if not candidates:
-        return [], {}, _default_advice(any("目标相关" in i["reason"] for i in default_items), goal, default_items, 0), "rule"
+        return [], {}, _default_advice(selected_titles, default_items, 0), "rule"
     by_id = {p.id: p for p in candidates}
     default_points = [by_id[i["knowledgePointId"]] for i in default_items if i["knowledgePointId"] in by_id]
     default_reasons = {i["knowledgePointId"]: i["reason"] for i in default_items}
     review_count = sum(1 for i in default_items if i["masteryStatus"] == "review")
-    goal_matched = any("目标相关" in i["reason"] for i in default_items)
-    default_advice = _default_advice(goal_matched, goal, default_items, review_count)
+    default_advice = _default_advice(selected_titles, default_items, review_count)
     try:
         from app.services import qa_service
         provider = qa_service._resolve_provider(db)
@@ -291,13 +227,13 @@ def _agent_plan(db: Session, course: Course, goal: str, candidates: list[Knowled
             pre = next((x.name for x in candidates if x.id == p.prerequisite_id), "无")
             lines.append(f"- {p.id} | {ch.get('title', '')} | {p.name} | 难度{p.difficulty or 1} | {state} | 先修:{pre}")
         prompt = (
-            "你是学习路径推荐 Agent。请根据课程结构、学生学习画像和学习目标，为下列候选知识点安排学习顺序。\n"
-            f"课程：{course.name}\n学习目标：{goal or '未填写，按课程先修顺序学习'}\n"
-            "候选知识点（必须全部保留，不可新增或删除）：\n" + "\n".join(lines) + "\n"
+            "你是学习路径推荐 Agent。学生已经选择了要学习的章节，请根据章节结构、知识点状态和先修关系安排学习顺序。\n"
+            f"课程：{course.name}\n所选章节：{'、'.join(selected_titles) if selected_titles else '全部章节'}\n"
+            "候选知识点（已包含所选章节知识点和必要先修，必须全部保留，不可新增或删除）：\n" + "\n".join(lines) + "\n"
             "要求：\n"
-            "1. 熟练知识点不在候选中；不熟练知识点应安排复习巩固并适当靠前；\n"
-            "2. 先修知识点必须排在后续知识点之前；\n"
-            "3. 学习目标明确时，目标相关知识点优先安排；\n"
+            "1. 先修知识点必须排在后续知识点之前；\n"
+            "2. 不熟练知识点应安排复习巩固并适当靠前；\n"
+            "3. 优先围绕学生选择的章节组织学习顺序；为补齐先修而加入的其他章节知识点放在对应位置；\n"
             "4. 每个知识点给出一句个性化理由，并给出整条路径的学习建议。\n"
             '只输出 JSON：{"advice":"总体建议","items":[{"knowledgePointId":"kp_1","reason":"理由"}]}'
         )
@@ -338,10 +274,15 @@ def _path_payload(db: Session, user, path: LearningPath, items: list[PathItem]) 
     mastery = _mastery_map(db, user, kp_ids)
     skipped = sum(
         1 for p in points
-        if not _is_intro(p) and mastery.get(p.id, 0) >= MASTERY_THRESHOLD
+        if not _is_intro_title(chapter_titles.get(kp_chapter.get(p.id, ""), ""))
+        and mastery.get(p.id, 0) >= MASTERY_THRESHOLD
     )
-    goal_matched = any("目标相关" in (it.reason or "") for it in items)
-    cold_start = any("按先修顺序推荐" in (it.reason or "") for it in items)
+    selected_ids = [x for x in (path.chapter_ids or "").split(",") if x]
+    selected_set = set(selected_ids)
+    selected_chapters = [
+        {"chapterId": c.id, "chapterTitle": c.title}
+        for c in chapters if c.id in selected_set
+    ]
 
     out_items = []
     total_minutes = 0
@@ -353,11 +294,13 @@ def _path_payload(db: Session, user, path: LearningPath, items: list[PathItem]) 
             continue
         m = mastery.get(kp.id, 0)
         state = "review" if m >= REVIEW_THRESHOLD else "todo"
+        chapter_id = kp_chapter.get(kp.id, "")
         if state == "review":
             review_steps += 1
+            priority = "复习巩固"
         else:
             new_steps += 1
-        priority = "重点突破" if "目标相关" in (it.reason or "") else ("复习巩固" if state == "review" else "新知识")
+            priority = "章节学习" if chapter_id in selected_set else "先修补课"
         view = {
             "order": it.order_no,
             "knowledgePointId": kp.id,
@@ -369,29 +312,33 @@ def _path_payload(db: Session, user, path: LearningPath, items: list[PathItem]) 
             "priority": priority,
             "estimatedMinutes": 20 + (kp.difficulty or 1) * 15,
             "resources": [r.title for r in resources.get(kp.id, [])[:3]],
-            "chapterId": kp_chapter.get(kp.id, ""),
-            "chapterName": chapter_titles.get(kp_chapter.get(kp.id, ""), ""),
+            "chapterId": chapter_id,
+            "chapterName": chapter_titles.get(chapter_id, ""),
             "reason": it.reason,
             "status": it.status,
         }
         total_minutes += view["estimatedMinutes"]
         out_items.append(view)
 
-    advice = path.advice or ("路径推荐 Agent 已根据学习画像生成学习路径。" if out_items else "当前课程的候选知识点都已达到熟练状态，暂无需要安排的学习步骤。")
+    advice = path.advice or (
+        "路径推荐 Agent 已按所选章节和先修关系生成学习路径。" if out_items
+        else "所选章节的知识点都已完成或达到熟练状态，暂无需要安排的步骤。"
+    )
+    cold_start = not any(mastery.get(p.id, 0) for p in points)
     return {
         "pathId": path.id,
         "courseId": path.course_id,
         "status": path.status,
-        "goal": path.goal,
+        "selectedChapterIds": selected_ids,
+        "selectedChapters": selected_chapters,
         "coldStart": cold_start,
-        "goalMatched": goal_matched,
         "advice": advice,
         "agentMode": path.agent_mode or "rule",
         "summary": {
             "totalSteps": len(out_items),
             "estimatedMinutes": total_minutes,
             "skippedMastered": skipped,
-            "goalMatched": goal_matched,
+            "selectedChapters": len(selected_chapters),
             "reviewSteps": review_steps,
             "newSteps": new_steps,
         },
@@ -399,7 +346,7 @@ def _path_payload(db: Session, user, path: LearningPath, items: list[PathItem]) 
     }
 
 
-def generate_path(db: Session, user, course_id: str, goal: str = "") -> dict:
+def generate_path(db: Session, user, course_id: str, chapter_ids: list[str] | None = None) -> dict:
     course = db.get(Course, course_id)
     if not course:
         raise AppError("课程不存在", 404)
@@ -408,11 +355,34 @@ def generate_path(db: Session, user, course_id: str, goal: str = "") -> dict:
     if not points:
         raise AppError("课程暂无知识点，无法生成学习路径", 404)
 
+    chapter_map = {c.id: {"title": c.title, "orderNo": c.order_no} for c in chapters}
+    chapter_kp_ids = defaultdict(list)
+    for p in points:
+        chapter_kp_ids[kp_chapter.get(p.id, "")].append(p.id)
+
+    if chapter_ids:
+        valid_selected = [cid for cid in chapter_ids if cid in chapter_map]
+        if not valid_selected:
+            raise AppError("所选章节不存在", 400)
+        selected_ids = [cid for cid in valid_selected if not _is_intro_title(chapter_map[cid]["title"])]
+    else:
+        selected_ids = [
+            c.id for c in chapters
+            if not _is_intro_title(c.title) and chapter_kp_ids.get(c.id)
+        ]
+        if not selected_ids:
+            selected_ids = [c.id for c in chapters if chapter_kp_ids.get(c.id)]
+    if not selected_ids:
+        raise AppError("所选章节暂无学习知识点", 400)
+    selected_set = set(selected_ids)
+    selected_titles = [chapter_map[cid]["title"] for cid in selected_ids]
+
     path = LearningPath(
         id=f"p_{uuid.uuid4().hex[:10]}",
         student_id=user.id,
         course_id=course_id,
-        goal=goal,
+        goal="",
+        chapter_ids=",".join(selected_ids),
         status="draft",
     )
     db.add(path)
@@ -426,53 +396,58 @@ def generate_path(db: Session, user, course_id: str, goal: str = "") -> dict:
         kp_ids = [p.id for p in points]
         mastery = _mastery_map(db, user, kp_ids)
         resources = _resource_map(db, kp_ids)
-        chapter_map = {c.id: {"title": c.title, "orderNo": c.order_no} for c in chapters}
 
-        candidates_all = [p for p in points if not _is_intro(p)]
-        if not candidates_all:
-            candidates_all = points
+        intro_chapters = {c.id for c in chapters if _is_intro_title(c.title)}
+        selected_kp_ids = {
+            p.id for p in points
+            if kp_chapter.get(p.id) in selected_set and kp_chapter.get(p.id) not in intro_chapters
+        }
+        include = set(selected_kp_ids)
+        stack = list(selected_kp_ids)
+        while stack:
+            cur = point_map.get(stack.pop())
+            if not cur or not cur.prerequisite_id:
+                continue
+            pre = point_map.get(cur.prerequisite_id)
+            if not pre:
+                continue
+            pre_chapter = kp_chapter.get(pre.id, "")
+            if pre_chapter in intro_chapters:
+                continue
+            pre_mastery = mastery.get(pre.id, 0)
+            if pre_mastery >= MASTERY_THRESHOLD:
+                continue
+            if pre.id not in include:
+                include.add(pre.id)
+                stack.append(pre.id)
 
-        goal_without_course = (goal or "").replace(course.name, " ")
-        targets = _goal_targets(candidates_all, resources, goal_without_course)
-        if targets:
-            include = set(targets)
-            stack = list(targets)
-            while stack:
-                cur = point_map.get(stack.pop())
-                pre = cur.prerequisite_id if cur else None
-                if pre and pre in point_map and pre not in include:
-                    include.add(pre)
-                    stack.append(pre)
-            candidates = [p for p in candidates_all if p.id in include]
-        else:
-            candidates = candidates_all
-
-        candidates = [p for p in candidates if mastery.get(p.id, 0) < MASTERY_THRESHOLD]
+        candidates = [p for p in points if p.id in include and mastery.get(p.id, 0) < MASTERY_THRESHOLD]
         candidate_ids = {p.id for p in candidates}
 
         ordered = _topological_order(candidates)
         default_items = []
         for p in ordered:
             m = mastery.get(p.id, 0)
-            reason = _reason_for(p, m, targets, point_map, candidate_ids, goal)
-            ch_title = chapter_map.get(kp_chapter.get(p.id, ""), {}).get("title", "")
+            cid = kp_chapter.get(p.id, "")
+            ch_title = chapter_map.get(cid, {}).get("title", "")
+            reason = _reason_for(p, m, point_map, candidate_ids, cid, ch_title, selected_set)
             default_items.append({
                 "knowledgePointId": p.id,
                 "masteryStatus": "review" if m >= REVIEW_THRESHOLD else "todo",
                 "reason": reason,
-                "chapterName": ch_title,
             })
 
         agent_points, agent_reasons, advice, agent_mode = _agent_plan(
-            db, course, goal, candidates, mastery, resources, kp_chapter, chapter_map, targets, default_items
+            db, course, selected_titles, candidates, mastery, kp_chapter, chapter_map, default_items
         )
 
         items = []
         for idx, p in enumerate(agent_points, start=1):
             m = mastery.get(p.id, 0)
-            reason = agent_reasons.get(p.id) or _reason_for(p, m, targets, point_map, candidate_ids, goal)
-            if p.id in targets and "目标相关" not in reason:
-                reason = "目标相关：" + reason
+            cid = kp_chapter.get(p.id, "")
+            ch_title = chapter_map.get(cid, {}).get("title", "")
+            fallback = _reason_for(p, m, point_map, candidate_ids, cid, ch_title, selected_set)
+            reason = agent_reasons.get(p.id) or fallback
             items.append(PathItem(
                 path_id=path.id,
                 knowledge_point_id=p.id,

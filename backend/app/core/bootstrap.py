@@ -30,6 +30,8 @@ def _ensure_path_columns() -> None:
             conn.execute(text("ALTER TABLE learning_path ADD COLUMN advice TEXT"))
         if "agent_mode" not in cols:
             conn.execute(text("ALTER TABLE learning_path ADD COLUMN agent_mode VARCHAR(16) DEFAULT 'rule'"))
+        if "chapter_ids" not in cols:
+            conn.execute(text("ALTER TABLE learning_path ADD COLUMN chapter_ids VARCHAR(500) DEFAULT ''"))
 
 
 def init_db() -> None:

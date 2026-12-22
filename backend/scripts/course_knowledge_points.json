@@ -1,0 +1,760 @@
+{
+  "CO101": {
+    "ch_co101_01": [
+      {
+        "name": "课程说明与学习要求",
+        "difficulty": 1
+      }
+    ],
+    "ch_co101_02": [
+      {
+        "name": "计算机系统组成与软硬件关系",
+        "difficulty": 1
+      },
+      {
+        "name": "冯·诺依曼体制与存储程序",
+        "difficulty": 2
+      },
+      {
+        "name": "计算机系统层次结构",
+        "difficulty": 2
+      },
+      {
+        "name": "哈佛结构与改进型哈佛结构",
+        "difficulty": 2
+      },
+      {
+        "name": "计算机主要性能指标",
+        "difficulty": 2
+      }
+    ],
+    "ch_co101_03": [
+      {
+        "name": "数制及进制转换",
+        "difficulty": 1
+      },
+      {
+        "name": "定点数的原码补码反码表示",
+        "difficulty": 2
+      },
+      {
+        "name": "浮点数的表示与规格化",
+        "difficulty": 3
+      },
+      {
+        "name": "非数值数据编码表示",
+        "difficulty": 2
+      },
+      {
+        "name": "奇偶校验码原理",
+        "difficulty": 2
+      }
+    ],
+    "ch_co101_04": [
+      {
+        "name": "门电路与寄存器基础",
+        "difficulty": 1
+      },
+      {
+        "name": "加法器与先行进位原理",
+        "difficulty": 3
+      },
+      {
+        "name": "定点加减与移位运算",
+        "difficulty": 2
+      },
+      {
+        "name": "定点乘除法运算方法",
+        "difficulty": 3
+      },
+      {
+        "name": "浮点运算与运算器结构",
+        "difficulty": 3
+      }
+    ],
+    "ch_co101_05": [
+      {
+        "name": "存储器分类与层次结构",
+        "difficulty": 1
+      },
+      {
+        "name": "主存储器组织与容量扩展",
+        "difficulty": 2
+      },
+      {
+        "name": "半导体RAM与ROM原理",
+        "difficulty": 2
+      },
+      {
+        "name": "高速缓冲存储器Cache",
+        "difficulty": 3
+      },
+      {
+        "name": "虚拟存储器",
+        "difficulty": 3
+      }
+    ],
+    "ch_co101_06": [
+      {
+        "name": "CPU功能与组成",
+        "difficulty": 1
+      },
+      {
+        "name": "时序控制方式与时序系统",
+        "difficulty": 2
+      },
+      {
+        "name": "指令微操作序列分解",
+        "difficulty": 2
+      },
+      {
+        "name": "微程序控制原理",
+        "difficulty": 3
+      },
+      {
+        "name": "流水线技术",
+        "difficulty": 3
+      }
+    ],
+    "ch_co101_07": [
+      {
+        "name": "外部设备与I/O接口功能",
+        "difficulty": 1
+      },
+      {
+        "name": "端口寻址与编址方式",
+        "difficulty": 2
+      },
+      {
+        "name": "程序查询与中断方式",
+        "difficulty": 2
+      },
+      {
+        "name": "DMA方式与通道控制",
+        "difficulty": 3
+      },
+      {
+        "name": "总线技术",
+        "difficulty": 2
+      }
+    ]
+  },
+  "CPP101": {
+    "ch_cpp101_01": [
+      {
+        "name": "面向对象程序设计思想",
+        "difficulty": 2
+      },
+      {
+        "name": "C++语言特点与OOP支持",
+        "difficulty": 1
+      },
+      {
+        "name": "C++开发环境与工具",
+        "difficulty": 1
+      },
+      {
+        "name": "课程考核与学习资源",
+        "difficulty": 1
+      }
+    ],
+    "ch_cpp101_02": [
+      {
+        "name": "基本数据类型与表示范围",
+        "difficulty": 1
+      },
+      {
+        "name": "变量常量与赋值",
+        "difficulty": 1
+      },
+      {
+        "name": "运算符与表达式",
+        "difficulty": 2
+      },
+      {
+        "name": "类型转换",
+        "difficulty": 2
+      },
+      {
+        "name": "分支与循环控制语句",
+        "difficulty": 2
+      }
+    ],
+    "ch_cpp101_03": [
+      {
+        "name": "枚举类型定义与使用",
+        "difficulty": 1
+      },
+      {
+        "name": "数组概念与应用",
+        "difficulty": 2
+      },
+      {
+        "name": "指针概念与使用",
+        "difficulty": 3
+      },
+      {
+        "name": "指针与数组及动态数组",
+        "difficulty": 3
+      },
+      {
+        "name": "字符串与引用",
+        "difficulty": 2
+      }
+    ],
+    "ch_cpp101_04": [
+      {
+        "name": "全局变量与局部变量",
+        "difficulty": 1
+      },
+      {
+        "name": "变量存储类型",
+        "difficulty": 2
+      },
+      {
+        "name": "标识符作用域与可见性",
+        "difficulty": 2
+      },
+      {
+        "name": "预处理命令",
+        "difficulty": 2
+      },
+      {
+        "name": "名字空间概念与使用",
+        "difficulty": 2
+      }
+    ],
+    "ch_cpp101_05": [
+      {
+        "name": "类与对象的定义",
+        "difficulty": 2
+      },
+      {
+        "name": "访问控制与成员使用",
+        "difficulty": 2
+      },
+      {
+        "name": "构造函数与拷贝构造函数",
+        "difficulty": 3
+      },
+      {
+        "name": "浅拷贝与深拷贝",
+        "difficulty": 3
+      },
+      {
+        "name": "动态对象与对象数组",
+        "difficulty": 3
+      }
+    ],
+    "ch_cpp101_06": [
+      {
+        "name": "继承与派生概念",
+        "difficulty": 2
+      },
+      {
+        "name": "派生类定义与继承方式",
+        "difficulty": 2
+      },
+      {
+        "name": "构造函数析构函数调用顺序",
+        "difficulty": 3
+      },
+      {
+        "name": "多继承与二义性",
+        "difficulty": 3
+      },
+      {
+        "name": "虚基类",
+        "difficulty": 3
+      }
+    ],
+    "ch_cpp101_07": [
+      {
+        "name": "多态性概念与联编",
+        "difficulty": 2
+      },
+      {
+        "name": "运算符重载规则",
+        "difficulty": 3
+      },
+      {
+        "name": "友元函数重载运算符",
+        "difficulty": 3
+      },
+      {
+        "name": "虚函数与动态联编",
+        "difficulty": 3
+      },
+      {
+        "name": "抽象类与纯虚函数",
+        "difficulty": 3
+      }
+    ],
+    "ch_cpp101_08": [
+      {
+        "name": "模板概念与作用",
+        "difficulty": 2
+      },
+      {
+        "name": "函数模板定义与实例化",
+        "difficulty": 3
+      },
+      {
+        "name": "类模板定义与实例化",
+        "difficulty": 3
+      },
+      {
+        "name": "栈类与链表类模板应用",
+        "difficulty": 3
+      }
+    ],
+    "ch_cpp101_09": [
+      {
+        "name": "STL编程思想与泛型",
+        "difficulty": 2
+      },
+      {
+        "name": "STL容器使用",
+        "difficulty": 3
+      },
+      {
+        "name": "STL迭代器",
+        "difficulty": 3
+      },
+      {
+        "name": "STL算法与函数对象",
+        "difficulty": 3
+      }
+    ],
+    "ch_cpp101_10": [
+      {
+        "name": "I/O流概念与类层次",
+        "difficulty": 2
+      },
+      {
+        "name": "格式化输出控制",
+        "difficulty": 2
+      },
+      {
+        "name": "文本文件读写",
+        "difficulty": 3
+      },
+      {
+        "name": "二进制文件读写与文件指针",
+        "difficulty": 3
+      }
+    ],
+    "ch_cpp101_11": [
+      {
+        "name": "string类对象定义与构造",
+        "difficulty": 1
+      },
+      {
+        "name": "string类成员函数与操作符",
+        "difficulty": 2
+      },
+      {
+        "name": "字符串位置指针",
+        "difficulty": 2
+      },
+      {
+        "name": "string与C风格字符串转换",
+        "difficulty": 2
+      }
+    ],
+    "ch_cpp101_12": [
+      {
+        "name": "异常概念与错误类型",
+        "difficulty": 1
+      },
+      {
+        "name": "try-throw-catch机制",
+        "difficulty": 2
+      },
+      {
+        "name": "标准异常类使用",
+        "difficulty": 2
+      }
+    ],
+    "ch_cpp101_13": [
+      {
+        "name": "C++标准发展历程",
+        "difficulty": 1
+      },
+      {
+        "name": "auto与decltype类型推导",
+        "difficulty": 2
+      },
+      {
+        "name": "nullptr与范围for循环",
+        "difficulty": 2
+      },
+      {
+        "name": "智能指针使用",
+        "difficulty": 3
+      },
+      {
+        "name": "lambda表达式",
+        "difficulty": 3
+      }
+    ]
+  },
+  "DS101": {
+    "ch_ds101_01": [
+      {
+        "name": "数据结构基本概念",
+        "difficulty": 1
+      },
+      {
+        "name": "抽象数据类型",
+        "difficulty": 2
+      },
+      {
+        "name": "算法及其特性",
+        "difficulty": 2
+      },
+      {
+        "name": "时间复杂度分析",
+        "difficulty": 3
+      },
+      {
+        "name": "空间复杂度分析",
+        "difficulty": 3
+      }
+    ],
+    "ch_ds101_02": [
+      {
+        "name": "线性表定义与特点",
+        "difficulty": 1
+      },
+      {
+        "name": "顺序表表示与实现",
+        "difficulty": 2
+      },
+      {
+        "name": "顺序表插入删除",
+        "difficulty": 2
+      },
+      {
+        "name": "单链表表示与实现",
+        "difficulty": 3
+      },
+      {
+        "name": "顺序表与链表比较",
+        "difficulty": 3
+      }
+    ],
+    "ch_ds101_03": [
+      {
+        "name": "栈的定义与特点",
+        "difficulty": 1
+      },
+      {
+        "name": "顺序栈操作实现",
+        "difficulty": 2
+      },
+      {
+        "name": "队列定义与循环队列",
+        "difficulty": 2
+      },
+      {
+        "name": "栈与递归",
+        "difficulty": 3
+      },
+      {
+        "name": "表达式求值算法",
+        "difficulty": 4
+      }
+    ],
+    "ch_ds101_04": [
+      {
+        "name": "串的定义与存储",
+        "difficulty": 1
+      },
+      {
+        "name": "BF模式匹配算法",
+        "difficulty": 2
+      },
+      {
+        "name": "KMP模式匹配算法",
+        "difficulty": 4
+      },
+      {
+        "name": "数组地址计算",
+        "difficulty": 2
+      },
+      {
+        "name": "特殊矩阵压缩存储",
+        "difficulty": 3
+      }
+    ],
+    "ch_ds101_05": [
+      {
+        "name": "树的基本概念",
+        "difficulty": 1
+      },
+      {
+        "name": "二叉树性质与存储",
+        "difficulty": 2
+      },
+      {
+        "name": "二叉树遍历方法",
+        "difficulty": 3
+      },
+      {
+        "name": "线索二叉树",
+        "difficulty": 3
+      },
+      {
+        "name": "哈夫曼树与编码",
+        "difficulty": 4
+      }
+    ],
+    "ch_ds101_06": [
+      {
+        "name": "图的基本概念与术语",
+        "difficulty": 1
+      },
+      {
+        "name": "邻接矩阵与邻接表",
+        "difficulty": 2
+      },
+      {
+        "name": "图的DFS与BFS遍历",
+        "difficulty": 3
+      },
+      {
+        "name": "最小生成树算法",
+        "difficulty": 4
+      },
+      {
+        "name": "最短路径算法",
+        "difficulty": 4
+      }
+    ],
+    "ch_ds101_07": [
+      {
+        "name": "查找基本概念与ASL",
+        "difficulty": 1
+      },
+      {
+        "name": "顺序查找与折半查找",
+        "difficulty": 2
+      },
+      {
+        "name": "二叉排序树",
+        "difficulty": 3
+      },
+      {
+        "name": "哈希函数构造方法",
+        "difficulty": 3
+      },
+      {
+        "name": "哈希冲突解决方法",
+        "difficulty": 3
+      }
+    ],
+    "ch_ds101_08": [
+      {
+        "name": "排序基本概念与稳定性",
+        "difficulty": 1
+      },
+      {
+        "name": "插入排序",
+        "difficulty": 2
+      },
+      {
+        "name": "交换排序",
+        "difficulty": 3
+      },
+      {
+        "name": "选择排序与堆排序",
+        "difficulty": 4
+      },
+      {
+        "name": "归并排序",
+        "difficulty": 3
+      }
+    ]
+  },
+  "OS101": {
+    "ch_os101_01": [
+      {
+        "name": "操作系统的目标与功能",
+        "difficulty": 1
+      },
+      {
+        "name": "操作系统作为虚拟机",
+        "difficulty": 2
+      },
+      {
+        "name": "操作系统的发展历程",
+        "difficulty": 1
+      },
+      {
+        "name": "经典现代操作系统",
+        "difficulty": 2
+      }
+    ],
+    "ch_os101_02": [
+      {
+        "name": "进程的概念与引入",
+        "difficulty": 1
+      },
+      {
+        "name": "进程的状态及其转换",
+        "difficulty": 2
+      },
+      {
+        "name": "进程控制块与进程描述",
+        "difficulty": 2
+      },
+      {
+        "name": "进程控制操作",
+        "difficulty": 2
+      },
+      {
+        "name": "操作系统的执行模式",
+        "difficulty": 3
+      }
+    ],
+    "ch_os101_03": [
+      {
+        "name": "进程与线程的区别",
+        "difficulty": 2
+      },
+      {
+        "name": "多线程概念",
+        "difficulty": 1
+      },
+      {
+        "name": "线程的实现方式",
+        "difficulty": 3
+      },
+      {
+        "name": "典型系统的进程与线程",
+        "difficulty": 2
+      }
+    ],
+    "ch_os101_04": [
+      {
+        "name": "并发原理与竞争条件",
+        "difficulty": 2
+      },
+      {
+        "name": "互斥的实现方法",
+        "difficulty": 3
+      },
+      {
+        "name": "信号量机制",
+        "difficulty": 3
+      },
+      {
+        "name": "管程",
+        "difficulty": 3
+      },
+      {
+        "name": "读者写者问题",
+        "difficulty": 3
+      }
+    ],
+    "ch_os101_05": [
+      {
+        "name": "死锁的概念与原因",
+        "difficulty": 2
+      },
+      {
+        "name": "死锁预防",
+        "difficulty": 3
+      },
+      {
+        "name": "死锁避免",
+        "difficulty": 3
+      },
+      {
+        "name": "死锁检测",
+        "difficulty": 3
+      },
+      {
+        "name": "哲学家就餐问题",
+        "difficulty": 3
+      }
+    ],
+    "ch_os101_06": [
+      {
+        "name": "内存管理的需求",
+        "difficulty": 2
+      },
+      {
+        "name": "内存分区管理",
+        "difficulty": 2
+      },
+      {
+        "name": "虚拟存储器概念",
+        "difficulty": 2
+      },
+      {
+        "name": "分页与分段",
+        "difficulty": 3
+      },
+      {
+        "name": "段页式管理",
+        "difficulty": 3
+      }
+    ],
+    "ch_os101_07": [
+      {
+        "name": "处理器调度的类型",
+        "difficulty": 2
+      },
+      {
+        "name": "调度算法",
+        "difficulty": 3
+      },
+      {
+        "name": "实时调度",
+        "difficulty": 3
+      }
+    ],
+    "ch_os101_08": [
+      {
+        "name": "I/O硬件原理",
+        "difficulty": 2
+      },
+      {
+        "name": "I/O软件原理",
+        "difficulty": 2
+      },
+      {
+        "name": "I/O缓冲技术",
+        "difficulty": 2
+      },
+      {
+        "name": "磁盘调度算法",
+        "difficulty": 3
+      },
+      {
+        "name": "RAID与磁盘高速缓存",
+        "difficulty": 3
+      }
+    ],
+    "ch_os101_09": [
+      {
+        "name": "文件与文件系统概念",
+        "difficulty": 1
+      },
+      {
+        "name": "文件组织与访问方式",
+        "difficulty": 2
+      },
+      {
+        "name": "文件物理组织",
+        "difficulty": 3
+      },
+      {
+        "name": "UNIX文件系统",
+        "difficulty": 3
+      }
+    ]
+  }
+}

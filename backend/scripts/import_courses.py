@@ -13,6 +13,8 @@ import zipfile
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 PDFTOTEXT = r"C:\Users\31531\.zcode\preinstalled-tools\production\bin\pdftotext.exe"
 
+KP_JSON = pathlib.Path(__file__).with_name("course_knowledge_points.json")
+
 COURSES = [
     {
         "id": "CPP101",
@@ -95,7 +97,7 @@ def kp_name(chapter: str) -> str:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--db", default=r"D:\软件工程课设\材料提交\第XX小组\项目发布\演示版发布包\后端\app.db")
+    ap.add_argument("--db", default=r"D:\软件工程课设\材料提交\第XX小组\项目发布\便携版\后端\app.db")
     ap.add_argument("--backup-dir", default=r"D:\软件工程课设\01_历史归档")
     args = ap.parse_args()
 
@@ -124,6 +126,10 @@ def main():
         parsed.append((c, items))
         print(c["name"], "files:", len(items), "chars:", sum(len(x["text"]) for x in items))
 
+    kp_data = {}
+    if KP_JSON.exists():
+        kp_data = json.loads(KP_JSON.read_text(encoding="utf-8"))
+
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA foreign_keys=OFF")
     cur = conn.cursor()
@@ -147,30 +153,36 @@ def main():
         )
         prefix = c["id"].lower()
         prev_kp = None
+        kp_seq = 0
         for idx, item in enumerate(items, start=1):
             ch_title = chapter_title(c["id"], item["title"])
             ch_id = f"ch_{prefix}_{idx:02d}"
-            kp_id = f"kp_{prefix}_{idx:02d}"
             r_id = f"r_{prefix}_{idx:02d}"
             cur.execute(
                 "INSERT INTO chapter (id, course_id, title, order_no) VALUES (?, ?, ?, ?)",
                 (ch_id, c["id"], ch_title, idx),
             )
-            cur.execute(
-                "INSERT INTO knowledge_point (id, course_id, name, difficulty, prerequisite_id, order_no) VALUES (?, ?, ?, ?, ?, ?)",
-                (kp_id, c["id"], kp_name(ch_title), min(4, 1 + (idx - 1) // 3), prev_kp, idx),
-            )
+            kp_items = kp_data.get(c["id"], {}).get(ch_id) or [
+                {"name": kp_name(ch_title), "difficulty": min(4, 1 + (idx - 1) // 3)}
+            ]
             f = item["file"]
             cur.execute(
                 "INSERT INTO course_resource (id, chapter_id, teacher_id, title, file_type, file_size, file_path, content, status, index_status, kb_version, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'approved', 'indexed', 1, CURRENT_TIMESTAMP)",
                 (r_id, ch_id, teacher_id, item["title"], f.suffix.lower().lstrip("."), f.stat().st_size, str(f), item["text"]),
             )
-            cur.execute(
-                "INSERT INTO resource_knowledge_point (resource_id, knowledge_point_id) VALUES (?, ?)",
-                (r_id, kp_id),
-            )
-            prev_kp = kp_id
+            for j, kp in enumerate(kp_items, start=1):
+                kp_id = f"kp_{prefix}_{idx:02d}" if j == 1 else f"kp_{prefix}_{idx:02d}_{j}"
+                kp_seq += 1
+                cur.execute(
+                    "INSERT INTO knowledge_point (id, course_id, name, difficulty, prerequisite_id, order_no) VALUES (?, ?, ?, ?, ?, ?)",
+                    (kp_id, c["id"], kp["name"], kp.get("difficulty", 2), prev_kp, kp_seq),
+                )
+                cur.execute(
+                    "INSERT INTO resource_knowledge_point (resource_id, knowledge_point_id) VALUES (?, ?)",
+                    (r_id, kp_id),
+                )
+                prev_kp = kp_id
 
     conn.commit()
     cur.execute("SELECT COUNT(*) FROM course")

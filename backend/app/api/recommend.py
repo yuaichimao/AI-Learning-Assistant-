@@ -19,7 +19,7 @@ def profile(courseId: str = Query(...), db: Session = Depends(get_db),
 
 @router.post("/path")
 def create_path(req: RecommendRequest, db: Session = Depends(get_db), user: User = Depends(require_roles("student"))):
-    return ok(recommend_service.generate_path(db, user, req.courseId, req.goal))
+    return ok(recommend_service.generate_path(db, user, req.courseId, req.chapterIds))
 
 
 @router.get("/path/latest")
