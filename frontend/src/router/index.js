@@ -15,6 +15,7 @@ const routes = [
   { path: '/resources', component: Resources, meta: { roles: ['student', 'teacher'] } },
   { path: '/favorites', component: Favorites, meta: { roles: ['student'] } },
   { path: '/teacher', component: Teacher, meta: { roles: ['teacher'] } },
+  { path: '/teacher/students', component: () => import('../views/TeacherStudents.vue'), meta: { roles: ['teacher'] } },
   { path: '/admin', component: Admin, meta: { roles: ['admin'] } },
   { path: '/', redirect: '/login' }
 ]

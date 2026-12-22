@@ -1,6 +1,6 @@
 <template>
   <div class="card">
-    <h2>教师端</h2>
+    <h2>资料上传</h2>
     <div class="stats" v-if="stats">
       <span class="tag green">已审核资源 {{ stats.resourceApproved }}/{{ stats.resourceTotal }}</span>
       <span class="tag">审批与处理中 {{ stats.resourcePending }}</span>
@@ -46,46 +46,11 @@
       <div v-else-if="r.status === 'pending'" class="hint" style="margin-top:4px">正在等待审批与处理，通过后会自动切片写入课程 RAG 知识库。</div>
     </div>
 
-    <h3 style="margin-top:26px;">学生学习情况</h3>
-    <div class="row">
-      <select v-model="overviewCourseId" style="width:200px">
-        <option value="">全部课程</option>
-        <option v-for="c in (overview.courses || [])" :key="c.id" :value="c.id">{{ c.name }}</option>
-      </select>
-      <span class="hint">查看每个学生在各课程中的知识点掌握情况；未测试默认未掌握。</span>
-    </div>
-    <div v-if="!overviewRows.length" class="hint">暂无学生数据</div>
-    <div v-else class="overview-wrap">
-      <table class="overview-table">
-        <thead>
-          <tr><th>学生</th><th>学号</th><th>课程</th><th>掌握进度</th><th>未掌握</th><th>不熟练</th><th>熟练</th><th>平均掌握度</th><th>最近测试</th></tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in overviewRows" :key="row.studentId + '-' + row.courseId">
-            <td>{{ row.studentName }}</td>
-            <td>{{ row.studentNo || '-' }}</td>
-            <td>{{ row.courseName }}</td>
-            <td>
-              <div class="ov-progress">
-                <div class="ov-bar"><div :style="{ width: row.progress + '%' }"></div></div>
-                <span>{{ row.progress }}%</span>
-              </div>
-            </td>
-            <td>{{ row.todo }}</td>
-            <td>{{ row.review }}</td>
-            <td>{{ row.mastered }}</td>
-            <td>{{ row.avgMastery }}%</td>
-            <td>{{ row.testCount ? (row.lastTestScore != null ? row.lastTestScore + ' 分' : '已测试') : '未测试' }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import http from '../api/http'
 
 const files = ref([])
@@ -96,27 +61,9 @@ const error = ref('')
 const message = ref('')
 const stats = ref(null)
 const mine = ref([])
-const overview = ref({ courses: [], students: [] })
-const overviewCourseId = ref('')
 const statusText = { pending: '审批与处理中', approved: '已通过', rejected: '未通过' }
 function displayReason(text) { return (text || '').replace(/^AI 审批与处理：/, '') || '未填写具体理由' }
-const overviewRows = computed(() => {
-  const rows = []
-  for (const s of (overview.value.students || [])) {
-    for (const c of (s.courses || [])) {
-      if (!c.total) continue
-      if (overviewCourseId.value && c.courseId !== overviewCourseId.value) continue
-      rows.push({
-        studentId: s.studentId, studentName: s.studentName, studentNo: s.studentNo,
-        courseId: c.courseId, courseName: c.courseName, total: c.total,
-        mastered: c.mastered, review: c.review, todo: c.todo,
-        avgMastery: c.avgMastery, progress: c.progress,
-        testCount: c.testCount, lastTestScore: c.lastTestScore,
-      })
-    }
-  }
-  return rows
-})
+
 
 function statusClass(s) { return s === 'approved' ? 'green' : s === 'rejected' ? 'red' : 'gray' }
 function openFilePicker() { fileInput.value?.click() }
@@ -166,11 +113,7 @@ async function loadMine() {
   } catch (e) { error.value = e.message }
 }
 
-async function loadStudentOverview() {
-  try {
-    overview.value = await http.get('/statistics/students') || { courses: [], students: [] }
-  } catch (e) { error.value = e.message }
-}
+
 
 async function upload() {
   error.value = ''
@@ -194,7 +137,6 @@ async function upload() {
 
 onMounted(async () => {
   await loadMine()
-  await loadStudentOverview()
 })
 </script>
 
@@ -212,11 +154,4 @@ onMounted(async () => {
 .file-name { flex: 1; min-width: 0; font-size: 13px; color: #334155; word-break: break-all; }
 .res-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .reject-reason { margin-top: 5px; color: #b42318; font-size: 13px; line-height: 1.6; }
-.overview-wrap { overflow-x: auto; }
-.overview-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.overview-table th, .overview-table td { border: 1px solid #e4edf5; padding: 8px 10px; text-align: left; white-space: nowrap; }
-.overview-table th { background: #f4f8fc; color: #1f4e79; font-weight: 600; }
-.ov-progress { display: flex; align-items: center; gap: 6px; min-width: 130px; }
-.ov-bar { flex: 1; height: 7px; background: #e2eaf2; border-radius: 99px; overflow: hidden; }
-.ov-bar > div { height: 100%; background: linear-gradient(90deg, #2f6ea3, #49a078); }
 </style>
