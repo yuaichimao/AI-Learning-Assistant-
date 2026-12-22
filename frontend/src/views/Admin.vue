@@ -10,7 +10,10 @@
         <span class="tag">AI 调用 {{ stats.aiCallTotal }} 次</span>
       </div>
 
-      <h3>课程资源管理</h3>
+      <div class="res-head">
+        <h3 style="margin:0">课程资源管理</h3>
+        <button v-if="pendingCount" class="primary small" @click="aiReviewAll">AI 审批全部待审核（{{ pendingCount }}）</button>
+      </div>
       <div class="crumb">
         <button class="link" @click="backToCourses">课程列表</button>
         <template v-if="selectedCourse">
@@ -75,9 +78,13 @@
             <span class="hint">{{ r.fileType.toUpperCase() }} · 知识库版本 v{{ r.kbVersion }}</span>
           </div>
           <div class="res-summary">{{ r.summary }}</div>
-          <div class="row" style="margin-bottom:0" v-if="r.status === 'pending'">
-            <button class="primary small" @click="audit(r.id, 'approved')">通过并同步知识库</button>
-            <button class="danger small" @click="audit(r.id, 'rejected')">驳回</button>
+          <div class="row" style="margin-bottom:0">
+            <template v-if="r.status === 'pending'">
+              <button class="primary small" @click="audit(r.id, 'approved')">通过并同步知识库</button>
+              <button class="danger small" @click="audit(r.id, 'rejected')">驳回</button>
+              <button class="ghost small" @click="aiReview(r)">AI 审批</button>
+            </template>
+            <button class="danger small" @click="removeResource(r)">删除</button>
           </div>
         </div>
       </template>
@@ -258,6 +265,44 @@ async function audit(id, result) {
   } catch (e) { error.value = e.message }
 }
 
+async function aiReview(r) {
+  error.value = ''
+  message.value = ''
+  try {
+    const data = await http.post(`/admin/resources/${r.id}/ai-review`)
+    const resultText = data.status === 'approved' ? '通过' : '驳回'
+    message.value = `AI 审批：${resultText}（${data.reason}）`
+    await loadResources()
+    await loadLogs()
+  } catch (e) { error.value = e.message }
+}
+
+async function aiReviewAll() {
+  error.value = ''
+  message.value = ''
+  try {
+    const rows = await http.post('/admin/ai-review-pending')
+    const approved = (rows || []).filter(r => r.status === 'approved').length
+    const rejected = (rows || []).filter(r => r.status === 'rejected').length
+    const pending = (rows || []).filter(r => r.status === 'pending').length
+    message.value = `AI 批量审批完成：通过 ${approved} 份，驳回 ${rejected} 份，保留待审核 ${pending} 份`
+    await loadResources()
+    await loadLogs()
+  } catch (e) { error.value = e.message }
+}
+
+async function removeResource(r) {
+  if (!window.confirm(`确定删除资源“${r.title}”吗？`)) return
+  error.value = ''
+  message.value = ''
+  try {
+    await http.delete(`/admin/resources/${r.id}`)
+    message.value = `已删除资源：${r.title}`
+    await loadResources()
+    await loadLogs()
+  } catch (e) { error.value = e.message }
+}
+
 function applyConfig(data) {
   Object.assign(savedConfig, {
     provider: data.provider || 'mock',
@@ -357,4 +402,5 @@ onMounted(async () => {
 .config-summary { margin-top: 10px; font-size: 13px; color: #64748b; background: #f7fafc; border-radius: 6px; padding: 8px 10px; }
 .log-row { display: flex; gap: 10px; align-items: center; font-size: 13px; flex-wrap: wrap; }
 .user-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.res-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 8px; }
 </style>

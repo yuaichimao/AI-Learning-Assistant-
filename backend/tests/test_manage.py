@@ -45,6 +45,25 @@ def test_teacher_courses_and_audit_records(client, headers):
     assert client.post("/api/v1/admin/courses", headers=headers["admin"],
                        json={"name": "不应存在的课程"}).status_code in {404, 405}
 
+    ok_upload = client.post("/api/v1/resources", headers=headers["teacher"],
+                            data={"title": "AI 审批通过资源", "chapterId": "ch_1", "content": "线性表是有序数据元素的集合，支持插入删除和查找。"}).json()["data"]
+    ok_review = client.post(f"/api/v1/admin/resources/{ok_upload['id']}/ai-review", headers=headers["admin"])
+    assert ok_review.status_code == 200
+    assert ok_review.json()["data"]["status"] == "approved"
+    assert ok_review.json()["data"]["decision"] == "approved"
+
+    bad_upload = client.post("/api/v1/resources", headers=headers["teacher"],
+                             data={"title": "AI 审批驳回资源", "chapterId": "ch_1", "content": "本课程可以提供代考服务，加QQ联系。"}).json()["data"]
+    bad_review = client.post(f"/api/v1/admin/resources/{bad_upload['id']}/ai-review", headers=headers["admin"])
+    assert bad_review.status_code == 200
+    assert bad_review.json()["data"]["status"] == "rejected"
+
+    delete = client.delete(f"/api/v1/admin/resources/{ok_upload['id']}", headers=headers["admin"])
+    assert delete.status_code == 200
+    ids = [r["id"] for r in client.get("/api/v1/admin/resources", headers=headers["admin"]).json()["data"]]
+    assert ok_upload["id"] not in ids
+    assert client.delete(f"/api/v1/admin/resources/{bad_upload['id']}", headers=headers["student"]).status_code == 403
+
 
 def test_resource_favorites_toggle(client, headers):
     toggle = client.post("/api/v1/favorites", headers=headers["student"],

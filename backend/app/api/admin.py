@@ -6,7 +6,7 @@ from app.core.deps import require_roles
 from app.core.errors import AppError, ok
 from app.models import AICallLog, AIConfig, AuditRecord, User
 from app.schemas import AIConfigRequest, AuditRequest, UserStatusRequest
-from app.services import resource_service
+from app.services import approval_service, resource_service
 
 router = APIRouter(prefix="/api/v1/admin", tags=["系统管理"])
 
@@ -92,6 +92,24 @@ def call_logs(db: Session = Depends(get_db), user: User = Depends(require_roles(
         }
         for r in rows
     ])
+
+
+@router.post("/resources/{resource_id}/ai-review")
+def ai_review_resource(resource_id: str, db: Session = Depends(get_db),
+                       user: User = Depends(require_roles("admin"))):
+    return ok(approval_service.ai_review_resource(db, user, resource_id), "AI 审批完成")
+
+
+@router.post("/ai-review-pending")
+def ai_review_pending(db: Session = Depends(get_db), user: User = Depends(require_roles("admin"))):
+    rows = approval_service.ai_review_pending(db, user)
+    return ok(rows, "AI 批量审批完成")
+
+
+@router.delete("/resources/{resource_id}")
+def delete_resource(resource_id: str, db: Session = Depends(get_db),
+                    user: User = Depends(require_roles("admin"))):
+    return ok(resource_service.delete_resource(db, resource_id), "资源已删除")
 
 
 @router.get("/audit-records")

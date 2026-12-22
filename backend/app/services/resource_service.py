@@ -10,6 +10,7 @@ from app.models import (
     Chapter,
     Course,
     CourseResource,
+    Favorite,
     KnowledgePoint,
     ResourceKnowledgePoint,
     User,
@@ -104,6 +105,33 @@ def audit_resource(db: Session, admin: User, resource_id: str, result: str, rema
         "kbVersion": resource.kb_version,
         "sync": sync,
     }
+
+
+def delete_resource(db: Session, resource_id: str) -> dict:
+    r = db.get(CourseResource, resource_id)
+    if not r:
+        raise AppError("资源不存在", 404)
+    file_path = r.file_path
+    if get_settings().use_chroma and r.status == "approved":
+        try:
+            from app.services.retrieval_service import RetrievalService, split_chunks
+            chunks = split_chunks(r.content or "")
+            if chunks:
+                collection = RetrievalService(use_chroma=True)._get_collection()
+                collection.delete(ids=[f"{r.id}#{i}" for i in range(len(chunks))])
+        except Exception:
+            pass
+    db.query(ResourceKnowledgePoint).filter(ResourceKnowledgePoint.resource_id == resource_id).delete(synchronize_session=False)
+    db.query(Favorite).filter(Favorite.target_type == "resource", Favorite.target_id == resource_id).delete(synchronize_session=False)
+    db.query(AuditRecord).filter(AuditRecord.target_type == "resource", AuditRecord.target_id == resource_id).delete(synchronize_session=False)
+    db.delete(r)
+    db.commit()
+    if file_path and os.path.isfile(file_path):
+        try:
+            os.remove(file_path)
+        except OSError:
+            pass
+    return {"resourceId": resource_id}
 
 
 def serialize_resource(db: Session, r: CourseResource, with_content: bool = False) -> dict:
