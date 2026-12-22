@@ -79,7 +79,7 @@ async def upload_resource(
         "title": resource.title,
         "status": resource.status,
         "indexStatus": resource.index_status,
-    }, "上传成功，等待审核")
+    }, "上传成功，进入审批与处理")
 
 
 @router.post("/feedback")

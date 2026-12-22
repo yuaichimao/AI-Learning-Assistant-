@@ -5,14 +5,14 @@
       <div class="stats" v-if="stats">
         <span class="tag">课程 {{ courses.length }} 门</span>
         <span class="tag">资料 {{ stats.resourceTotal }} 份</span>
-        <span class="tag">待审核 {{ pendingCount }}</span>
+        <span class="tag">审批与处理中 {{ pendingCount }}</span>
         <span class="tag">问答会话 {{ stats.conversationTotal }}</span>
         <span class="tag">AI 调用 {{ stats.aiCallTotal }} 次</span>
       </div>
 
       <div class="res-head">
         <h3 style="margin:0">课程资源管理</h3>
-        <button v-if="pendingCount" class="primary small" @click="aiReviewAll">AI 审批全部待审核（{{ pendingCount }}）</button>
+        <button v-if="pendingCount" class="primary small" @click="aiReviewAll">AI 审批与处理全部（{{ pendingCount }}）</button>
       </div>
       <div class="crumb">
         <button class="link" @click="backToCourses">课程列表</button>
@@ -36,7 +36,7 @@
           <div class="course-meta">
             <span class="tag gray">{{ c.chapterCount }} 个章节</span>
             <span class="tag">{{ c.resourceCount }} 份资料</span>
-            <span v-if="c.pendingCount" class="tag red">待审核 {{ c.pendingCount }}</span>
+            <span v-if="c.pendingCount" class="tag red">审批与处理中 {{ c.pendingCount }}</span>
           </div>
         </div>
         <div v-if="!courseCards.length" class="hint">暂无课程</div>
@@ -55,7 +55,7 @@
               <span class="hint" style="margin-left:8px">共 {{ chapterResources(ch.id).length }} 份资料</span>
             </div>
             <div>
-              <span v-if="chapterPending(ch.id)" class="tag red">待审核 {{ chapterPending(ch.id) }}</span>
+              <span v-if="chapterPending(ch.id)" class="tag red">审批与处理中 {{ chapterPending(ch.id) }}</span>
               <span class="arrow">进入 →</span>
             </div>
           </div>
@@ -77,12 +77,13 @@
             <span :class="['tag', r.status === 'approved' ? 'green' : r.status === 'rejected' ? 'red' : 'gray']">{{ statusText[r.status] || r.status }}</span>
             <span class="hint">{{ r.fileType.toUpperCase() }} · 知识库版本 v{{ r.kbVersion }}</span>
           </div>
-          <div class="res-summary">{{ r.summary }}</div>
+          <div class="res-summary">{{ r.summary || (r.status === 'pending' ? '正文待审批与处理 Agent 提取' : '') }}</div>
+          <div v-if="r.status === 'rejected'" class="reject-reason">未通过理由：{{ displayReason(r.auditRemark) }}</div>
           <div class="row" style="margin-bottom:0">
             <template v-if="r.status === 'pending'">
               <button class="primary small" @click="audit(r.id, 'approved')">通过并同步知识库</button>
               <button class="danger small" @click="audit(r.id, 'rejected')">驳回</button>
-              <button class="ghost small" @click="aiReview(r)">AI 审批</button>
+              <button class="ghost small" @click="aiReview(r)">AI 审批与处理</button>
             </template>
             <button class="danger small" @click="removeResource(r)">删除</button>
           </div>
@@ -185,7 +186,8 @@ const currentUserId = ref('')
 const roleText = { student: '学生', teacher: '教师', admin: '管理员' }
 const error = ref('')
 const message = ref('')
-const statusText = { pending: '待审核', approved: '已通过', rejected: '已驳回' }
+const statusText = { pending: '审批与处理中', approved: '已通过', rejected: '未通过' }
+function displayReason(text) { return (text || '').replace(/^AI 审批与处理：/, '') || '未填写具体理由' }
 const config = reactive({ provider: 'mock', model: 'deepseek-flash', baseUrl: '', apiKey: '', enabled: false, timeout: 90, webSearchEnabled: false, tavilyApiKey: '' })
 const savedConfig = reactive({ provider: 'mock', model: '', baseUrl: '', apiKey: '', hasApiKey: false, enabled: false, timeout: 90, webSearchEnabled: false, tavilyApiKey: '', hasTavilyKey: false })
 
@@ -257,8 +259,13 @@ function backToChapters() {
 async function audit(id, result) {
   error.value = ''
   message.value = ''
+  let remark = ''
+  if (result === 'rejected') {
+    remark = (window.prompt('请输入未通过理由') || '').trim()
+    if (!remark) return
+  }
   try {
-    const data = await http.post('/admin/audit', { targetType: 'resource', targetId: id, result, remark: '' })
+    const data = await http.post('/admin/audit', { targetType: 'resource', targetId: id, result, remark })
     message.value = `审核结果：${statusText[data.status]}，索引状态：${data.indexStatus}`
     await loadResources()
     await loadLogs()
@@ -272,7 +279,7 @@ async function aiReview(r) {
     const data = await http.post(`/admin/resources/${r.id}/ai-review`)
     const resultText = data.status === 'approved' ? '通过' : '驳回'
     const webText = data.webSearchUsed ? '，已联网核查' : ''
-    message.value = `AI 审批：${resultText}${webText}（${data.reason}）`
+    message.value = `AI 审批与处理：${resultText}${webText}（${data.reason}）`
     await loadResources()
     await loadLogs()
   } catch (e) { error.value = e.message }
@@ -286,7 +293,7 @@ async function aiReviewAll() {
     const approved = (rows || []).filter(r => r.status === 'approved').length
     const rejected = (rows || []).filter(r => r.status === 'rejected').length
     const pending = (rows || []).filter(r => r.status === 'pending').length
-    message.value = `AI 批量审批完成：通过 ${approved} 份，驳回 ${rejected} 份，保留待审核 ${pending} 份`
+    message.value = `AI 批量审批与处理完成：通过 ${approved} 份，未通过 ${rejected} 份，仍审批与处理中 ${pending} 份`
     await loadResources()
     await loadLogs()
   } catch (e) { error.value = e.message }
@@ -404,4 +411,5 @@ onMounted(async () => {
 .log-row { display: flex; gap: 10px; align-items: center; font-size: 13px; flex-wrap: wrap; }
 .user-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .res-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 8px; }
+.reject-reason { margin-top: 5px; color: #b42318; font-size: 13px; line-height: 1.6; }
 </style>

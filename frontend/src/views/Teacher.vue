@@ -38,11 +38,11 @@
       </div>
     </div>
     <div class="row">
-      <textarea v-model="content" rows="4" placeholder="资源正文内容（txt/md 文件也可直接上传）" style="flex:1"></textarea>
+      <textarea v-model="content" rows="4" placeholder="资源正文（可留空，由审批与处理 Agent 从 PDF / PPT / DOCX 提取；txt/md 也可直接上传）" style="flex:1"></textarea>
     </div>
     <div class="row">
-      <input type="file" @change="onFile" accept=".pdf,.docx,.txt,.md" />
-      <button class="primary" @click="upload">上传（提交审核）</button>
+      <input type="file" @change="onFile" accept=".pdf,.ppt,.pptx,.docx,.txt,.md" />
+      <button class="primary" @click="upload">上传（提交审批与处理）</button>
     </div>
     <p class="msg">{{ error }}</p>
     <p v-if="message" style="color:#1e8449;">{{ message }}</p>
@@ -56,6 +56,8 @@
         <span :class="['tag', statusClass(r.status)]">{{ statusText[r.status] || r.status }}</span>
       </div>
       <div class="hint" style="margin-top:5px">索引状态：{{ r.indexStatus }} · 知识库版本 v{{ r.kbVersion }} · {{ r.fileType.toUpperCase() }}</div>
+      <div v-if="r.status === 'rejected'" class="reject-reason">未通过理由：{{ displayReason(r.auditRemark) }}</div>
+      <div v-else-if="r.status === 'pending'" class="hint" style="margin-top:4px">正在等待审批与处理，通过后会自动切片写入课程 RAG 知识库。</div>
     </div>
 
   </div>
@@ -83,7 +85,8 @@ const newCourseName = ref('')
 const newCourseDesc = ref('')
 const showNewChapter = ref(false)
 const newChapterTitle = ref('')
-const statusText = { pending: '待审核', approved: '已通过', rejected: '已驳回' }
+const statusText = { pending: '审批与处理中', approved: '已通过', rejected: '未通过' }
+function displayReason(text) { return (text || '').replace(/^AI 审批与处理：/, '') || '未填写具体理由' }
 
 function statusClass(s) { return s === 'approved' ? 'green' : s === 'rejected' ? 'red' : 'gray' }
 function onFile(e) { file.value = e.target.files[0] || null }
@@ -168,7 +171,7 @@ async function upload() {
   if (file.value) form.append('file', file.value)
   try {
     const data = await http.post('/resources', form)
-    message.value = `已提交：${data.title}（${statusText[data.status] || data.status}），等待管理员审核`
+    message.value = `已提交：${data.title}（${statusText[data.status] || data.status}），等待审批与处理`
     title.value = ''
     content.value = ''
     file.value = null
@@ -192,4 +195,5 @@ onMounted(async () => {
 .kp-item { display: flex; align-items: center; gap: 4px; font-size: 13px; color: #334155; }
 .kp-item input { padding: 0; }
 .res-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.reject-reason { margin-top: 5px; color: #b42318; font-size: 13px; line-height: 1.6; }
 </style>

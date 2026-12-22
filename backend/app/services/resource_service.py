@@ -16,8 +16,8 @@ from app.models import (
     User,
 )
 from app.services import qa_service
+from app.services.document_processor import ALLOWED_EXT, process_file
 
-ALLOWED_EXT = {"pdf", "docx", "txt", "md"}
 
 
 def create_resource(
@@ -39,15 +39,17 @@ def create_resource(
     settings = get_settings()
     ext = (file_name.rsplit(".", 1)[-1].lower() if file_name and "." in file_name else "txt")
     if ext not in ALLOWED_EXT:
-        raise AppError("仅支持 pdf、docx、txt、md 格式", 400)
+        raise AppError("仅支持 pdf、ppt、pptx、docx、txt、md 格式", 400)
 
     data = file_bytes or b""
     if len(data) > settings.max_upload_mb * 1024 * 1024:
         raise AppError(f"文件超过 {settings.max_upload_mb}MB 限制", 400)
 
-    if ext in {"txt", "md"} and data:
-        content = data.decode("utf-8", errors="ignore")
-    if not (content or "").strip():
+    if data:
+        # 上传时先提取一份正文；提取失败也保留待处理状态，由审批与处理 Agent 说明理由。
+        content, _ = process_file(ext, data, content or "")
+    content = (content or "").strip()
+    if not content and not data:
         raise AppError("资源正文不能为空", 400)
 
     kp_ids = list(dict.fromkeys(knowledge_point_ids))
@@ -90,6 +92,11 @@ def audit_resource(db: Session, admin: User, resource_id: str, result: str, rema
         raise AppError("资源不存在", 404)
     if result not in {"approved", "rejected"}:
         raise AppError("审核结果仅支持 approved 或 rejected", 400)
+    remark = (remark or "").strip()
+    if result == "approved" and not (resource.content or "").strip():
+        raise AppError("资源正文为空，无法通过审批与处理；请上传可解析文本的 PDF/PPTX 或补充正文", 400)
+    if result == "rejected" and not remark:
+        raise AppError("驳回资源时请填写未通过理由", 400)
     resource.status = result
     db.add(AuditRecord(
         id=f"a_{uuid.uuid4().hex[:10]}",
@@ -143,6 +150,10 @@ def delete_resource(db: Session, resource_id: str) -> dict:
 def serialize_resource(db: Session, r: CourseResource, with_content: bool = False) -> dict:
     chapter = db.get(Chapter, r.chapter_id)
     course = db.get(Course, chapter.course_id) if chapter else None
+    latest_audit = db.query(AuditRecord).filter(
+        AuditRecord.target_type == "resource",
+        AuditRecord.target_id == r.id,
+    ).order_by(AuditRecord.created_at.desc()).first()
     data = {
         "id": r.id,
         "title": r.title,
@@ -156,6 +167,9 @@ def serialize_resource(db: Session, r: CourseResource, with_content: bool = Fals
         "indexStatus": r.index_status,
         "kbVersion": r.kb_version,
         "summary": (r.content or "")[:100],
+        "auditRemark": latest_audit.remark if latest_audit else "",
+        "auditResult": latest_audit.result if latest_audit else "",
+        "auditTime": latest_audit.created_at.isoformat() if latest_audit and latest_audit.created_at else "",
     }
     if with_content:
         data["content"] = r.content or ""
