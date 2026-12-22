@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import require_roles
 from app.core.errors import AppError, ok
-from app.schemas import FAQRequest
+from app.schemas import ChapterCreateRequest, CourseCreateRequest, FAQRequest
 from app.models import Chapter, Course, CourseResource, FAQ, KnowledgePoint, User
 
 router = APIRouter(prefix="/api/v1/courses", tags=["课程与资源"])
@@ -19,6 +19,20 @@ def list_courses(db: Session = Depends(get_db), user: User = Depends(require_rol
         {"id": c.id, "name": c.name, "description": c.description, "credit": c.credit}
         for c in courses
     ])
+
+
+@router.post("")
+def create_course(req: CourseCreateRequest, db: Session = Depends(get_db),
+                  user: User = Depends(require_roles("teacher"))):
+    if not req.name.strip():
+        raise AppError("课程名称不能为空", 400)
+    cid = (req.id or f"C{uuid.uuid4().hex[:6].upper()}").strip()
+    if db.get(Course, cid):
+        raise AppError("课程编号已存在", 400)
+    course = Course(id=cid, name=req.name.strip(), description=req.description.strip(), credit=req.credit)
+    db.add(course)
+    db.commit()
+    return ok({"id": course.id, "name": course.name, "description": course.description, "credit": course.credit}, "课程已创建")
 
 
 @router.get("/{course_id}/resources")
@@ -62,6 +76,22 @@ def list_chapters(course_id: str, db: Session = Depends(get_db),
         raise AppError("课程不存在", 404)
     rows = db.query(Chapter).filter(Chapter.course_id == course_id).order_by(Chapter.order_no).all()
     return ok([{"id": c.id, "title": c.title, "orderNo": c.order_no} for c in rows])
+
+
+@router.post("/{course_id}/chapters")
+def create_chapter(course_id: str, req: ChapterCreateRequest, db: Session = Depends(get_db),
+                   user: User = Depends(require_roles("teacher"))):
+    if not db.get(Course, course_id):
+        raise AppError("课程不存在", 404)
+    if not req.title.strip():
+        raise AppError("章节标题不能为空", 400)
+    count = db.query(Chapter).filter(Chapter.course_id == course_id).count()
+    order_no = req.orderNo if req.orderNo and req.orderNo > 0 else count + 1
+    chapter = Chapter(id=f"ch_{uuid.uuid4().hex[:10]}", course_id=course_id,
+                      title=req.title.strip(), order_no=order_no)
+    db.add(chapter)
+    db.commit()
+    return ok({"id": chapter.id, "courseId": chapter.course_id, "title": chapter.title, "orderNo": chapter.order_no}, "章节已创建")
 
 
 @router.get("/{course_id}/knowledge-points")

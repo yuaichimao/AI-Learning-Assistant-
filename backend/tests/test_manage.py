@@ -29,7 +29,17 @@ def test_user_status_management(client, headers):
     assert self_disable.status_code == 400
 
 
-def test_admin_audit_records(client, headers):
+def test_teacher_courses_and_audit_records(client, headers):
+    course = client.post("/api/v1/courses", headers=headers["teacher"],
+                         json={"name": "软件测试", "description": "测试课程"}).json()["data"]
+    assert course["name"] == "软件测试"
+    chapter = client.post(f"/api/v1/courses/{course['id']}/chapters", headers=headers["teacher"],
+                          json={"courseId": course["id"], "title": "第1章 测试基础", "orderNo": 1})
+    assert chapter.status_code == 200
+    chapters = client.get(f"/api/v1/courses/{course['id']}/chapters", headers=headers["student"]).json()["data"]
+    assert chapters[0]["title"] == "第1章 测试基础"
+    assert client.post("/api/v1/courses", headers=headers["student"], json={"name": "无权限"}).status_code == 403
+
     upload = client.post("/api/v1/resources", headers=headers["teacher"],
                          data={"title": "审核记录测试资源", "chapterId": "ch_1", "content": "审核记录测试正文。"})
     assert upload.status_code == 200

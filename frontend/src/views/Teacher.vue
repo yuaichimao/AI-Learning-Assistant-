@@ -17,6 +17,17 @@
       <select v-model="chapterId" style="width:200px">
         <option v-for="c in chapters" :key="c.id" :value="c.id">{{ c.title }}</option>
       </select>
+      <button class="ghost small" @click="showNewCourse = !showNewCourse">{{ showNewCourse ? '取消' : '新增课程' }}</button>
+      <button class="ghost small" :disabled="!courseId" @click="showNewChapter = !showNewChapter">{{ showNewChapter ? '取消' : '新增章节' }}</button>
+    </div>
+    <div v-if="showNewCourse" class="row">
+      <input v-model="newCourseName" placeholder="课程名称" style="flex:1; min-width:200px" />
+      <input v-model="newCourseDesc" placeholder="课程简介（可选）" style="flex:2; min-width:220px" />
+      <button class="primary small" @click="createCourse">保存课程</button>
+    </div>
+    <div v-if="showNewChapter" class="row">
+      <input v-model="newChapterTitle" placeholder="章节标题" style="flex:1; min-width:200px" />
+      <button class="primary small" @click="createChapter">保存章节</button>
     </div>
     <div class="row">
       <div class="kp-box" v-if="knowledgePoints.length">
@@ -84,6 +95,11 @@ const mine = ref([])
 const faqs = ref([])
 const faqQuestion = ref('')
 const faqAnswer = ref('')
+const showNewCourse = ref(false)
+const newCourseName = ref('')
+const newCourseDesc = ref('')
+const showNewChapter = ref(false)
+const newChapterTitle = ref('')
 const statusText = { pending: '待审核', approved: '已通过', rejected: '已驳回' }
 
 function statusClass(s) { return s === 'approved' ? 'green' : s === 'rejected' ? 'red' : 'gray' }
@@ -102,6 +118,53 @@ async function onCourseChange() {
     knowledgePoints.value = kps || []
     if (chapters.value.length) chapterId.value = chapters.value[0].id
     await loadFaqs()
+  } catch (e) { error.value = e.message }
+}
+
+async function createCourse() {
+  error.value = ''
+  message.value = ''
+  if (!newCourseName.value.trim()) {
+    error.value = '请输入课程名称'
+    return
+  }
+  try {
+    const c = await http.post('/courses', {
+      name: newCourseName.value.trim(),
+      description: newCourseDesc.value.trim(),
+    })
+    courses.value = await http.get('/courses')
+    courseId.value = c.id
+    newCourseName.value = ''
+    newCourseDesc.value = ''
+    showNewCourse.value = false
+    message.value = `已新增课程：${c.name}`
+    await onCourseChange()
+  } catch (e) { error.value = e.message }
+}
+
+async function createChapter() {
+  error.value = ''
+  message.value = ''
+  if (!courseId.value) {
+    error.value = '请先选择课程'
+    return
+  }
+  if (!newChapterTitle.value.trim()) {
+    error.value = '请输入章节标题'
+    return
+  }
+  try {
+    const ch = await http.post(`/courses/${courseId.value}/chapters`, {
+      courseId: courseId.value,
+      title: newChapterTitle.value.trim(),
+      orderNo: chapters.value.length + 1,
+    })
+    chapters.value = await http.get(`/courses/${courseId.value}/chapters`)
+    chapterId.value = ch.id
+    newChapterTitle.value = ''
+    showNewChapter.value = false
+    message.value = `已新增章节：${ch.title}`
   } catch (e) { error.value = e.message }
 }
 
