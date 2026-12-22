@@ -374,9 +374,7 @@ async function generateTeaching(item) {
     teachingHtml.value = data.html || ''
     teachingTitle.value = data.title || item.knowledgePointName
     teachingFilename.value = data.filename || `${item.knowledgePointName}-教学页面.html`
-    teachingMeta.value = data.webSearchUsed
-      ? '已结合 Tavily 网络资料'
-      : (data.mode === 'llm' ? '基于课程资料生成' : '课程模板生成')
+    teachingMeta.value = data.mode === 'llm' ? '基于课程资料生成' : '课程模板生成' 
   } catch (e) {
     error.value = e.message
   } finally {
