@@ -51,6 +51,12 @@ def _ensure_resource_columns() -> None:
             ))
         if "course_id" not in cols:
             conn.execute(text("ALTER TABLE course_resource ADD COLUMN course_id VARCHAR(32) DEFAULT ''"))
+        if "scope" not in cols:
+            conn.execute(text("ALTER TABLE course_resource ADD COLUMN scope VARCHAR(16) DEFAULT 'chapter'"))
+        conn.execute(text(
+            "UPDATE course_resource SET scope = CASE WHEN chapter_id IS NULL THEN 'course' ELSE 'chapter' END "
+            "WHERE scope IS NULL OR scope = ''"
+        ))
         conn.execute(text(
             "UPDATE course_resource SET course_id = COALESCE(NULLIF(course_id, ''), "
             "(SELECT course_id FROM chapter WHERE chapter.id = course_resource.chapter_id), '') "
@@ -71,6 +77,7 @@ def _ensure_resource_columns() -> None:
                 teacher_id VARCHAR(32) NOT NULL,
                 title VARCHAR(128) NOT NULL,
                 category VARCHAR(16) DEFAULT 'courseware',
+                scope VARCHAR(16) DEFAULT 'chapter',
                 file_type VARCHAR(16),
                 file_size INTEGER,
                 file_path VARCHAR(300),
@@ -85,11 +92,11 @@ def _ensure_resource_columns() -> None:
                 FOREIGN KEY(teacher_id) REFERENCES user (id)
             )""")
             cur.execute("""INSERT INTO course_resource_new
-                (id, chapter_id, course_id, teacher_id, title, category, file_type, file_size, file_path,
+                (id, chapter_id, course_id, teacher_id, title, category, scope, file_type, file_size, file_path,
                  content, status, index_status, kb_version, created_at)
                 SELECT id, CASE WHEN chapter_id = '' THEN NULL ELSE chapter_id END, course_id, teacher_id, title,
-                       COALESCE(category, 'courseware'), file_type, file_size, file_path,
-                       content, status, index_status, kb_version, created_at
+                       COALESCE(category, 'courseware'), COALESCE(scope, CASE WHEN chapter_id IS NULL THEN 'course' ELSE 'chapter' END),
+                       file_type, file_size, file_path, content, status, index_status, kb_version, created_at
                 FROM course_resource""")
             cur.execute("DROP TABLE course_resource")
             cur.execute("ALTER TABLE course_resource_new RENAME TO course_resource")

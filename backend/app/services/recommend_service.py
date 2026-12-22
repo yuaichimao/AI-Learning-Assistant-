@@ -582,7 +582,7 @@ def _kp_context(db: Session, kp: KnowledgePoint) -> dict:
         resources = db.query(CourseResource).filter(
             or_(
                 CourseResource.chapter_id == chapter.id,
-                and_(CourseResource.chapter_id.is_(None), CourseResource.course_id == chapter.course_id),
+                and_(CourseResource.chapter_id.is_(None), CourseResource.course_id == chapter.course_id, CourseResource.scope == "course"),
             ),
             CourseResource.status == "approved",
         ).all()
@@ -935,7 +935,7 @@ def _chapter_context(db: Session, chapter: Chapter) -> dict:
     resources = db.query(CourseResource).filter(
         or_(
             CourseResource.chapter_id == chapter.id,
-            and_(CourseResource.chapter_id.is_(None), CourseResource.course_id == chapter.course_id),
+            and_(CourseResource.chapter_id.is_(None), CourseResource.course_id == chapter.course_id, CourseResource.scope == "course"),
         ),
         CourseResource.status == "approved",
     ).order_by(CourseResource.created_at).all()

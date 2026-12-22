@@ -47,7 +47,7 @@ def _material_context(db: Session, chapter: Chapter) -> tuple[str, list[CourseRe
     resources = db.query(CourseResource).filter(
         or_(
             CourseResource.chapter_id == chapter.id,
-            and_(CourseResource.chapter_id.is_(None), CourseResource.course_id == chapter.course_id),
+            and_(CourseResource.chapter_id.is_(None), CourseResource.course_id == chapter.course_id, CourseResource.scope == "course"),
         ),
         CourseResource.status == "approved",
     ).order_by(CourseResource.created_at).all()

@@ -22,10 +22,11 @@ def resource_library(
     courseId: str | None = Query(default=None),
     q: str = Query(default=""),
     category: str = Query(default=""),
+    scope: str = Query(default=""),
     db: Session = Depends(get_db),
     user: User = Depends(require_roles("student", "teacher", "admin")),
 ):
-    return ok(resource_service.list_library(db, courseId, q, category))
+    return ok(resource_service.list_library(db, courseId, q, category, scope))
 
 
 @router.get("/resources/mine")

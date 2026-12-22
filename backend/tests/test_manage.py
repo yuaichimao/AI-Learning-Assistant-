@@ -58,11 +58,13 @@ def test_teacher_upload_records(client, headers):
             ("files", ("线性表练习.txt", "线性表练习题：顺序表支持随机访问，链表插入删除方便。".encode("utf-8"), "text/plain")),
             ("files", ("栈与队列课本.txt", "栈是后进先出的线性表，队列是先进先出的线性表。".encode("utf-8"), "text/plain")),
             ("files", ("数据结构整本课本.txt", "数据结构整本课本：第1章线性表，第2章栈与队列，第3章树与二叉树。".encode("utf-8"), "text/plain")),
+            ("files", ("数据结构期中习题.txt", "数据结构期中习题：线性表和栈队列。".encode("utf-8"), "text/plain")),
+            ("files", ("数据结构期末试卷.txt", "数据结构期末试卷：线性表、树、图与查找排序。".encode("utf-8"), "text/plain")),
         ],
     )
     assert multi.status_code == 200, multi.text
     payload = multi.json()["data"]
-    assert payload["count"] == 3
+    assert payload["count"] == 5
     by_title = {x["title"]: x for x in payload["items"]}
     assert by_title["线性表练习"]["chapterId"] == "ch_1"
     assert by_title["线性表练习"]["category"] == "exercise"
@@ -71,8 +73,16 @@ def test_teacher_upload_records(client, headers):
     assert by_title["栈与队列课本"]["categoryText"] == "课本"
     whole_book = by_title["数据结构整本课本"]
     assert whole_book["courseId"] == "CS101" and whole_book["chapterId"] == ""
-    assert whole_book["scope"] == "course" and whole_book["scopeText"] == "不按章节"
+    assert whole_book["scope"] == "course" and whole_book["scopeText"] == "全课程/整本"
     assert whole_book["category"] == "textbook" and whole_book["categoryText"] == "课本"
+    midterm = by_title["数据结构期中习题"]
+    assert midterm["courseId"] == "CS101" and midterm["chapterId"] == ""
+    assert midterm["scope"] == "midterm" and midterm["scopeText"] == "期中"
+    assert midterm["category"] == "exercise" and midterm["categoryText"] == "习题"
+    final = by_title["数据结构期末试卷"]
+    assert final["courseId"] == "CS101" and final["chapterId"] == ""
+    assert final["scope"] == "final" and final["scopeText"] == "期末"
+    assert final["category"] == "exercise"
     assert all(x["courseId"] == "CS101" and x["status"] == "pending" for x in payload["items"])
     approve_whole = client.post("/api/v1/admin/audit", headers=headers["admin"], json={
         "targetType": "resource", "targetId": whole_book["id"], "result": "approved", "remark": "整本课本通过",
@@ -80,7 +90,9 @@ def test_teacher_upload_records(client, headers):
     assert approve_whole.status_code == 200, approve_whole.text
     lib = client.get("/api/v1/resources/library?courseId=CS101", headers=headers["student"]).json()["data"]
     whole_row = next(x for x in lib if x["id"] == whole_book["id"])
-    assert whole_row["scope"] == "course" and whole_row["chapterTitle"] == "全课程（不按章节）"
+    assert whole_row["scope"] == "course" and "全课程" in whole_row["chapterTitle"]
+    scoped = client.get("/api/v1/resources/library?courseId=CS101&scope=course", headers=headers["student"]).json()["data"]
+    assert [x["id"] for x in scoped] == [whole_book["id"]]
 
 
 def test_user_status_management(client, headers):

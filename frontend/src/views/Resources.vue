@@ -3,7 +3,7 @@
     <div class="head-row">
       <div>
         <h2>课程资料库</h2>
-        <p class="hint">可查看全部课程已审核资料，支持按课程、资料分类（课件/课本/习题）筛选和关键词搜索。</p>
+        <p class="hint">可查看全部课程已审核资料，支持按课程、资料分类（课件/课本/习题）和范围（按章节/期中/期末/全课程整本）筛选和关键词搜索。</p>
       </div>
       <div class="head-actions">
         <button v-if="isStudent" class="ghost small" @click="router.push('/favorites')">我的收藏</button>
@@ -21,6 +21,13 @@
         <option value="courseware">课件</option>
         <option value="textbook">课本</option>
         <option value="exercise">习题</option>
+      </select>
+      <select v-model="scope" style="width: 150px" @change="load">
+        <option value="">全部范围</option>
+        <option value="chapter">按章节</option>
+        <option value="midterm">期中</option>
+        <option value="final">期末</option>
+        <option value="course">全课程/整本</option>
       </select>
       <input v-model="keyword" placeholder="输入标题或正文关键词" style="flex:1; min-width:200px" @keyup.enter="load" />
       <button class="primary" @click="load">搜索</button>
@@ -61,6 +68,7 @@ const courses = ref([])
 const courseId = ref('')
 const keyword = ref('')
 const category = ref('')
+const scope = ref('')
 const resources = ref([])
 const categoryNames = { courseware: '课件', textbook: '课本', exercise: '习题' }
 function categoryLabel(value) { return categoryNames[value] || '课件' }
@@ -70,7 +78,7 @@ const favIds = ref(new Set())
 async function load() {
   error.value = ''
   try {
-    resources.value = await http.get('/resources/library', { params: { courseId: courseId.value, q: keyword.value, category: category.value } })
+    resources.value = await http.get('/resources/library', { params: { courseId: courseId.value, q: keyword.value, category: category.value, scope: scope.value } })
   } catch (e) { error.value = e.message }
 }
 

@@ -59,13 +59,13 @@
               <span class="arrow">进入 →</span>
             </div>
           </div>
-          <div class="chapter-row" @click="openCourseLevel">
+          <div v-for="tab in scopeTabs" :key="tab.id" class="chapter-row" @click="openScope(tab)">
             <div>
-              <strong>全课程资料（不按章节）</strong>
-              <span class="hint" style="margin-left:8px">共 {{ courseLevelList.length }} 份资料</span>
+              <strong>{{ tab.title }}</strong>
+              <span class="hint" style="margin-left:8px">共 {{ scopeResources(tab.scope).length }} 份资料</span>
             </div>
             <div>
-              <span v-if="courseLevelPending" class="tag red">审批与处理中 {{ courseLevelPending }}</span>
+              <span v-if="scopePending(tab.scope)" class="tag red">审批与处理中 {{ scopePending(tab.scope) }}</span>
               <span class="arrow">进入 →</span>
             </div>
           </div>
@@ -85,6 +85,7 @@
           <div class="res-line">
             <strong>{{ r.title }}</strong>
             <span class="tag">{{ r.categoryText || ({ courseware: '课件', textbook: '课本', exercise: '习题' }[r.category] || '课件') }}</span>
+            <span class="tag gray">{{ r.scopeText || '按章节' }}</span>
             <span :class="['tag', r.status === 'approved' ? 'green' : r.status === 'rejected' ? 'red' : 'gray']">{{ statusText[r.status] || r.status }}</span>
             <span class="hint">{{ r.fileType.toUpperCase() }} · 知识库版本 v{{ r.kbVersion }}</span>
           </div>
@@ -223,18 +224,25 @@ const courseCards = computed(() => courses.value.map(c => {
 }))
 const chaptersByCourse = ref({})
 
+const scopeTabs = [
+  { id: '__course__', scope: 'course', title: '全课程/整本资料（不按章节）' },
+  { id: '__midterm__', scope: 'midterm', title: '期中资料（不按章节）' },
+  { id: '__final__', scope: 'final', title: '期末资料（不按章节）' },
+]
+function scopeResources(scope) {
+  if (!selectedCourse.value) return []
+  return resources.value.filter(r => r.courseId === selectedCourse.value.id && (r.scope || (r.chapterId ? 'chapter' : 'course')) === scope)
+}
+function scopePending(scope) {
+  return scopeResources(scope).filter(r => r.status === 'pending').length
+}
 function chapterResources(chapterId) {
-  if (chapterId === '__course__') {
-    return resources.value.filter(r => r.courseId === selectedCourse.value?.id && !r.chapterId)
-  }
+  const tab = scopeTabs.find(x => x.id === chapterId)
+  if (tab) return scopeResources(tab.scope)
   return resources.value.filter(r => r.chapterId === chapterId)
 }
-const courseLevelList = computed(() =>
-  selectedCourse.value ? resources.value.filter(r => r.courseId === selectedCourse.value.id && !r.chapterId) : []
-)
-const courseLevelPending = computed(() => courseLevelList.value.filter(r => r.status === 'pending').length)
-function openCourseLevel() {
-  selectedChapter.value = { id: '__course__', title: '全课程资料（不按章节）' }
+function openScope(tab) {
+  selectedChapter.value = { id: tab.id, title: tab.title }
 }
 function chapterPending(chapterId) {
   return chapterResources(chapterId).filter(r => r.status === 'pending').length

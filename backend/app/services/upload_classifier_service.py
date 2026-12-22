@@ -17,7 +17,7 @@ from app.services.retrieval_service import STOP_TOKENS, tokenize
 
 def _category_from_text(text: str) -> str:
     t = (text or "").lower()
-    if any(k in t for k in ("习题", "练习题", "作业题", "试题", "选择题", "填空题", "简答题", "题目")):
+    if any(k in t for k in ("习题", "练习题", "作业题", "试题", "试卷", "考卷", "选择题", "填空题", "简答题", "题目")):
         return "exercise"
     if any(k in t for k in ("教材", "课本", "教科书")):
         return "textbook"
@@ -98,22 +98,36 @@ def _rule_assign(item: dict, courses, chapters, kps, kp_chapter, resources) -> d
         any(kp.name and kp.name.lower() in stem_lower for kp in chapter_kps.get(ch.id, []))
         for ch in chapters
     )
-    whole_book = any(k in stem_lower for k in explicit_whole) or (
-        any(k in stem_lower for k in ("课本", "教科书")) and not chapter_named_in_stem
+    if any(k in stem_lower for k in ("期末", "期末试卷", "期末考试", "期末习题", "期末复习")):
+        exam_scope = "final"
+    elif any(k in stem_lower for k in ("期中", "半期", "期中试卷", "期中考试", "期中习题", "半期习题")):
+        exam_scope = "midterm"
+    else:
+        exam_scope = ""
+    whole_book = not exam_scope and (
+        any(k in stem_lower for k in explicit_whole) or (
+            any(k in stem_lower for k in ("课本", "教科书")) and not chapter_named_in_stem
+        )
     )
-    if not whole_book and best_ch is not None:
+    if (exam_scope or whole_book) and best_ch is None:
+        best_course = max(courses, key=lambda c: course_scores.get(c.id, 0))
+    elif not exam_scope and not whole_book and best_ch is not None:
         best_course = next((c for c in courses if c.id == best_ch.course_id), best_course)
 
-    if whole_book:
+    if exam_scope or whole_book:
+        scope = exam_scope or "course"
         course = best_course
+        if best_ch is not None and best_ch.course_id == best_course.id and not exam_scope:
+            # 整本资料若正文明显只匹配某一课程，则保留该课程
+            pass
         matched = [kp.id for kp in kps if kp.course_id == course.id and kp.name and kp.name.lower() in lowered][:3]
         return {
             "courseId": course.id,
             "chapterId": "",
             "category": category,
-            "knowledgePointIds": matched,
+            "knowledgePointIds": matched[:3] if scope == "course" else [],
             "title": stem[:120] or "未命名资料",
-            "scope": "course",
+            "scope": scope,
         }
 
     if not best_ch:
@@ -151,12 +165,12 @@ def _llm_assign(db: Session, items: list[dict], courses, chapters, kps, user_id:
         "你是审批与处理 Agent。请根据教师上传文件的文件名和正文，判断每个文件所属课程、章节、资料分类，并匹配本章知识点。\n"
         "要求：\n"
         "1. 只能从下面给出的课程、章节、知识点列表中选择 ID，不得编造；\n"
-        "2. 资料分类只能是 courseware（课件/PPT）、textbook（课本）或 exercise（习题）；资料是否按章节由你判断；\n"
-        "3. 每个文件必须给出 courseId；能明确对应某一章节时填写属于该课程的 chapterId，整本课本、跨章节或无法对应单一章节的资料 chapterId 填 \"\"（不按章节）；knowledgePointIds 必须属于该课程，最多 3 个；\n"
+        "2. 资料分类只能是 courseware（课件/PPT）、textbook（课本）或 exercise（习题）；\n"
+        "3. 资料范围 scope 只能是 chapter（按章节）、midterm（期中/半期资料）、final（期末资料）或 course（全课程/整本）；能明确对应某一章节时 scope=chapter 并填写属于该课程的 chapterId；整本课本、跨章节填 scope=course；期中/半期习题或试卷填 midterm；期末习题或试卷填 final；非 chapter 时 chapterId 填 \"\"；每个文件必须给出 courseId；knowledgePointIds 必须属于该课程，最多 3 个；\n"
         "4. title 使用简洁的中文资料标题；无法判断时使用文件名。\n"
         f"课程：\n{course_text}\n章节：\n{chapter_text}\n知识点：\n{kp_text}\n"
         + "\n\n".join(file_text) + "\n"
-        '只输出 JSON：{"items":[{"index":0,"courseId":"课程ID","chapterId":"章节ID或空字符串","category":"exercise",'
+        '只输出 JSON：{"items":[{"index":0,"courseId":"课程ID","chapterId":"章节ID或空字符串","scope":"chapter|midterm|final|course","category":"exercise",'
         '"knowledgePointIds":["知识点ID"],"title":"资料标题"}]}'
     )
     started = time.perf_counter()
@@ -210,17 +224,31 @@ def classify_and_create_uploads(db: Session, teacher: User, files: list[dict]):
         rule_course = course_map.get(rule["courseId"]) or courses[0]
         course = course_map.get(str(row.get("courseId") or "")) or rule_course
         rule_chapter = chapter_map.get(rule["chapterId"]) if rule["chapterId"] else None
+        rule_scope = rule.get("scope") or ("chapter" if rule_chapter else "course")
         chapter = None
+        scope = rule_scope
         if row:
+            raw_scope = str(row.get("scope") or "").strip()
             raw_ch = str(row.get("chapterId") or "").strip()
-            if raw_ch:
+            if raw_scope:
+                scope = resource_service.normalize_scope(raw_scope, strict=False) or rule_scope
+            elif raw_ch:
+                scope = "chapter"
+            else:
+                scope = rule_scope
+            if scope == "chapter":
                 ch = chapter_map.get(raw_ch)
                 if ch and ch.course_id == course.id:
                     chapter = ch
                 elif rule_chapter and rule_chapter.course_id == course.id:
                     chapter = rule_chapter
-            # LLM 明确返回空 chapterId 时按“不按章节”处理
-        elif rule_chapter and rule_chapter.course_id == course.id:
+            else:
+                chapter = None
+        else:
+            scope = rule_scope
+            if scope == "chapter" and rule_chapter and rule_chapter.course_id == course.id:
+                chapter = rule_chapter
+        if scope == "chapter" and not chapter and rule_chapter and rule_chapter.course_id == course.id:
             chapter = rule_chapter
         try:
             category = resource_service.normalize_category(row.get("category") or rule["category"])
@@ -235,7 +263,7 @@ def classify_and_create_uploads(db: Session, teacher: User, files: list[dict]):
         title = str(row.get("title") or "").strip()[:120] or rule["title"]
         resource = resource_service.create_resource(
             db, teacher, title, chapter.id if chapter else None,
-            item["filename"], item["data"], "", kp_ids[:3], category, course.id,
+            item["filename"], item["data"], "", kp_ids[:3], category, course.id, scope,
         )
         created.append(resource)
     return created

@@ -40,6 +40,7 @@ def list_course_resources(
     course_id: str,
     q: str = Query(default=""),
     category: str = Query(default=""),
+    scope: str = Query(default=""),
     db: Session = Depends(get_db),
     user: User = Depends(require_roles("student", "teacher")),
 ):
@@ -54,6 +55,10 @@ def list_course_resources(
     if category:
         cat = normalize_category(category)
         rows = [r for r in rows if (r.category or "courseware") == cat]
+    if scope:
+        from app.services.resource_service import normalize_scope
+        sc = normalize_scope(scope)
+        rows = [r for r in rows if (r.scope or ("chapter" if r.chapter_id else "course")) == sc]
     keyword = (q or "").strip().lower()
     if keyword:
         rows = [r for r in rows if keyword in r.title.lower() or keyword in (r.content or "").lower()]
@@ -65,9 +70,11 @@ def list_course_resources(
             "category": r.category or "courseware",
             "categoryText": {"courseware": "课件", "textbook": "课本", "exercise": "习题"}.get(r.category or "courseware", "课件"),
             "chapterId": r.chapter_id or "",
-            "chapterTitle": chapter_map.get(r.chapter_id, "全课程（不按章节）") if r.chapter_id else "全课程（不按章节）",
-            "scope": "chapter" if r.chapter_id else "course",
-            "scopeText": "按章节" if r.chapter_id else "不按章节",
+            "chapterTitle": chapter_map.get(r.chapter_id, "全课程/整本（不按章节）") if r.chapter_id else {
+                "midterm": "期中资料（不按章节）", "final": "期末资料（不按章节）", "course": "全课程/整本（不按章节）"
+            }.get(r.scope or "course", "全课程/整本（不按章节）"),
+            "scope": (r.scope or ("chapter" if r.chapter_id else "course")),
+            "scopeText": {"chapter": "按章节", "midterm": "期中", "final": "期末", "course": "全课程/整本"}.get(r.scope or ("chapter" if r.chapter_id else "course"), "按章节"),
             "fileType": r.file_type,
             "indexStatus": r.index_status,
             "kbVersion": r.kb_version,

@@ -63,8 +63,9 @@ def _duplicate_reason(db: Session, resource: CourseResource) -> str:
         others = query.filter(
             CourseResource.chapter_id.is_(None),
             CourseResource.course_id == (resource.course_id or ""),
+            CourseResource.scope == (resource.scope or "course"),
         ).all()
-        scope_text = "本课程通用资料中"
+        scope_text = "本课程同范围资料中"
     my_title = _normalize_text(resource.title)
     my_content = _normalize_text(resource.content)
     for other in others:
@@ -202,6 +203,7 @@ def ai_review_resource(db: Session, admin: User, resource_id: str) -> dict:
 
     title = resource.title or ""
     category_label = resource_service.category_text(resource.category)
+    scope_label = resource_service.scope_text(resource.scope or ("chapter" if resource.chapter_id else "course"))
     content = (resource.content or "").strip()
     # 审批与处理阶段：确保 PDF / PPT(X) / DOCX 已转成可读正文，供切片与 RAG 检索使用。
     if not content and resource.file_path:
@@ -287,7 +289,7 @@ def ai_review_resource(db: Session, admin: User, resource_id: str) -> dict:
                 "6. 网络资料只作为辅助线索，不能代替课程资料判断。\n"
                 "请只输出 JSON，格式：{\"decision\":\"approved\" 或 \"rejected\",\"reason\":\"简要中文理由\"}\n"
                 f"课程：{course.name}\n章节：{chapter_label}\n"
-                f"资料标题：{title}\n资料分类：{category_label}（课件、课本或习题）\n关联知识点：{kp_text}\n"
+                f"资料标题：{title}\n资料分类：{category_label}（课件、课本或习题）\n资料范围：{scope_label}\n关联知识点：{kp_text}\n"
                 f"同范围已有资料：\n{existing_text}\n{web_text}"
                 f"待审批与处理资料正文：\n{content[:MAX_REVIEW_CHARS]}"
             )

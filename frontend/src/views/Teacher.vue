@@ -8,7 +8,7 @@
     </div>
 
     <h3>上传课程资源</h3>
-    <p class="hint">一次可选择或拖拽多个文件；所属课程、是否按章节（整本课本不强行拆章）、资料分类（课件/课本/习题）和关联知识点由审批与处理 Agent 根据文件名和内容自动判断。</p>
+    <p class="hint">一次可选择或拖拽多个文件；所属课程、资料范围（按章节/期中/期末/全课程整本）、课件/课本/习题分类和关联知识点由审批与处理 Agent 根据文件名和内容自动判断。</p>
     <input ref="fileInput" type="file" class="file-input" accept=".pdf,.ppt,.pptx,.docx,.txt,.md" multiple @change="onFile" />
     <div class="upload-area" :class="{ dragging: dragOver, 'has-file': files.length > 0 }"
          @click="openFilePicker" @dragover.prevent="onDragOver" @dragleave.prevent="onDragLeave" @drop.prevent="onDrop">

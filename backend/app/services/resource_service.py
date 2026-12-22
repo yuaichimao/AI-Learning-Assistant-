@@ -19,6 +19,12 @@ from app.services import qa_service
 from app.services.document_processor import ALLOWED_EXT, process_file
 
 RESOURCE_CATEGORIES = {"courseware": "课件", "textbook": "课本", "exercise": "习题"}
+RESOURCE_SCOPES = {"chapter": "按章节", "midterm": "期中", "final": "期末", "course": "全课程/整本"}
+SCOPE_TITLES = {
+    "midterm": "期中资料（不按章节）",
+    "final": "期末资料（不按章节）",
+    "course": "全课程/整本（不按章节）",
+}
 
 
 def normalize_category(value: str | None, *, strict: bool = True) -> str:
@@ -40,6 +46,27 @@ def category_text(value: str | None) -> str:
     return RESOURCE_CATEGORIES.get(value or "courseware", "课件")
 
 
+def normalize_scope(value: str | None, *, strict: bool = True) -> str:
+    raw = (value or "chapter").strip().lower()
+    aliases = {
+        "章节": "chapter", "按章节": "chapter",
+        "期中": "midterm", "半期": "midterm", "期中资料": "midterm", "半期资料": "midterm",
+        "期末": "final", "期末资料": "final",
+        "全课程": "course", "全课程/整本": "course", "整本": "course", "整本课本": "course",
+        "不按章节": "course", "综合": "course",
+    }
+    raw = aliases.get(raw, raw)
+    if raw not in RESOURCE_SCOPES:
+        if strict:
+            raise AppError("资料范围仅支持按章节、期中、期末或全课程/整本", 400)
+        return "chapter"
+    return raw
+
+
+def scope_text(value: str | None) -> str:
+    return RESOURCE_SCOPES.get(value or "chapter", "按章节")
+
+
 def create_resource(
     db: Session,
     teacher: User,
@@ -51,6 +78,7 @@ def create_resource(
     knowledge_point_ids: list[str],
     category: str = "courseware",
     course_id: str | None = None,
+    scope: str | None = None,
 ) -> CourseResource:
     if not title.strip():
         raise AppError("资源标题不能为空", 400)
@@ -60,11 +88,15 @@ def create_resource(
         raise AppError("章节不存在", 404)
     if chapter:
         course_id = chapter.course_id
+        scope = "chapter"
     else:
         course = db.get(Course, course_id) if course_id else None
         if not course:
             raise AppError("课程不存在", 404)
         course_id = course.id
+        scope = normalize_scope(scope or "course")
+        if scope == "chapter":
+            raise AppError("按章节资料必须指定章节", 400)
 
     settings = get_settings()
     ext = (file_name.rsplit(".", 1)[-1].lower() if file_name and "." in file_name else "txt")
@@ -102,6 +134,7 @@ def create_resource(
         teacher_id=teacher.id,
         title=title.strip(),
         category=category,
+        scope=scope,
         file_type=ext,
         file_size=len(data),
         file_path=path,
@@ -187,6 +220,10 @@ def serialize_resource(db: Session, r: CourseResource, with_content: bool = Fals
         AuditRecord.target_type == "resource",
         AuditRecord.target_id == r.id,
     ).order_by(AuditRecord.created_at.desc()).first()
+    scope_value = r.scope or ("chapter" if r.chapter_id else "course")
+    if not r.chapter_id and scope_value == "chapter":
+        scope_value = "course"
+    chapter_title = chapter.title if chapter else SCOPE_TITLES.get(scope_value, "全课程/整本（不按章节）")
     data = {
         "id": r.id,
         "title": r.title,
@@ -195,9 +232,9 @@ def serialize_resource(db: Session, r: CourseResource, with_content: bool = Fals
         "courseId": course.id if course else "",
         "courseName": course.name if course else "",
         "chapterId": r.chapter_id or "",
-        "chapterTitle": chapter.title if chapter else "全课程（不按章节）",
-        "scope": "chapter" if r.chapter_id else "course",
-        "scopeText": "按章节" if r.chapter_id else "不按章节",
+        "chapterTitle": chapter_title,
+        "scope": scope_value,
+        "scopeText": scope_text(scope_value),
         "fileType": r.file_type,
         "fileSize": r.file_size,
         "status": r.status,
@@ -223,11 +260,15 @@ def resource_course_id(db: Session, r: CourseResource) -> str:
     return chapter.course_id if chapter else ""
 
 
-def list_library(db: Session, course_id: str | None = None, keyword: str = "", category: str = "") -> list[dict]:
+def list_library(db: Session, course_id: str | None = None, keyword: str = "",
+                 category: str = "", scope: str = "") -> list[dict]:
     rows = db.query(CourseResource).filter(CourseResource.status == "approved").order_by(CourseResource.created_at.desc()).all()
     if category:
         cat = normalize_category(category)
         rows = [r for r in rows if (r.category or "courseware") == cat]
+    if scope:
+        sc = normalize_scope(scope)
+        rows = [r for r in rows if (r.scope or ("chapter" if r.chapter_id else "course")) == sc]
     if course_id:
         rows = [r for r in rows if resource_course_id(db, r) == course_id]
     kw = (keyword or "").strip().lower()
