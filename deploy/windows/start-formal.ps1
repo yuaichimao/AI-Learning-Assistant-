@@ -72,6 +72,56 @@ function Test-WslReady {
     }
 }
 
+function Test-WindowsVersion {
+    try {
+        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+        $build = [int]$os.BuildNumber
+        if ($build -ge 19045) { return $true }
+        Write-Warn "当前系统 $($os.Caption) 内部版本 $build，低于 Windows 10 22H2 (19045) 或 Windows 11，Docker Desktop 可能无法安装。"
+        return $false
+    } catch {
+        return $true
+    }
+}
+
+function Test-VirtualizationEnabled {
+    try {
+        $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+        if ($cs.HypervisorPresent) { return $true }
+        $cpu = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1
+        if ($null -ne $cpu.VirtualizationFirmwareEnabled) {
+            return [bool]$cpu.VirtualizationFirmwareEnabled
+        }
+    } catch {}
+    return $null
+}
+
+function Update-Wsl2 {
+    Write-Info "正在更新 WSL 并检查默认版本为 2..."
+    $wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
+    if (-not $wsl) { return }
+    & wsl.exe --update 2>&1 | Write-Host
+    $updateCode = $LASTEXITCODE
+    & wsl.exe --set-default-version 2 2>&1 | Write-Host
+    $versionCode = $LASTEXITCODE
+    if ($updateCode -eq 0 -and $versionCode -eq 0) {
+        Write-Info "WSL 已更新，默认版本为 2。"
+        return
+    }
+    Write-Warn "普通权限更新 WSL 未完成，尝试请求管理员权限执行 wsl --update 和默认版本设置..."
+    try {
+        $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru `
+            -ArgumentList '-NoProfile -ExecutionPolicy Bypass -Command "wsl --update; wsl --set-default-version 2"'
+        if ($p.ExitCode -eq 0) {
+            Write-Info "WSL 更新完成。"
+        } else {
+            Write-Warn "WSL 更新返回错误码 $($p.ExitCode)，请手动执行 wsl --update。"
+        }
+    } catch {
+        Write-Warn ("无法自动更新 WSL，请手动以管理员身份执行 wsl --update 和 wsl --set-default-version 2：" + $_.Exception.Message)
+    }
+}
+
 function Install-Wsl2 {
     Write-Info "将请求管理员权限执行：wsl --install --no-distribution"
     try {
@@ -187,20 +237,38 @@ try {
             Pause-Exit 1
         }
 
+        if (-not (Test-WindowsVersion)) {
+            $winAnswer = Read-Host "当前 Windows 版本可能不满足 Docker Desktop 要求，仍要继续吗？[y/N]"
+            if ($winAnswer -notmatch '^(y|Y|yes|YES|是)$') {
+                Pause-Exit 1
+            }
+        }
+
+        $virt = Test-VirtualizationEnabled
+        if ($virt -eq $false) {
+            Write-Err "检测到 BIOS/UEFI 虚拟化可能未开启。请先在 BIOS 中开启 Intel VT-x 或 AMD-V，保存重启后再运行本启动器。"
+            Pause-Exit 1
+        } elseif ($null -eq $virt) {
+            Write-Warn "无法自动确认 BIOS 虚拟化状态；如果 WSL2 启动失败，请检查 BIOS 中是否开启虚拟化。"
+        }
+
         if (-not (Test-WslReady)) {
             Write-Warn "未检测到可用的 WSL2。"
-            $wslAnswer = Read-Host "是否自动开启 WSL2？完成后需要重启电脑 [Y/n]"
+            $wslAnswer = Read-Host "是否自动开启 WSL2？此过程需要管理员权限，完成后需要重启电脑 [Y/n]"
             if ($wslAnswer -notmatch '^(n|N|no|NO|否)$') {
                 if (Install-Wsl2) {
                     Write-Info "WSL2 安装命令已执行。请先重启电脑，然后再次双击 启动.bat。"
+                    Write-Info "重启后启动器会继续更新 WSL、安装 Docker Desktop 并启动容器。"
                 } else {
-                    Write-Err "WSL2 自动安装失败，请手动以管理员身份执行 wsl --install。"
+                    Write-Err "WSL2 自动安装失败，请手动以管理员身份执行 wsl --install --no-distribution。"
                 }
             } else {
                 Write-Info "已跳过 WSL2 安装，但 Docker Desktop 需要 WSL2 才能运行。"
             }
             Pause-Exit 0
         }
+
+        Update-Wsl2
 
         try {
             Install-DockerDesktop
