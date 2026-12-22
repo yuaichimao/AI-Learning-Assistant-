@@ -5,7 +5,10 @@
         <h2>课程资料库</h2>
         <p class="hint">可查看全部课程已审核资料，支持按课程筛选和关键词搜索。</p>
       </div>
-      <span class="tag">共 {{ resources.length }} 份资料</span>
+      <div class="head-actions">
+        <button class="ghost small" @click="router.push('/favorites')">我的收藏</button>
+        <span class="tag">共 {{ resources.length }} 份资料</span>
+      </div>
     </div>
 
     <div class="row">
@@ -41,7 +44,10 @@
 
 <script setup>
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import http from '../api/http'
+
+const router = useRouter()
 
 const courses = ref([])
 const courseId = ref('')
@@ -109,6 +115,7 @@ onMounted(async () => {
 
 <style scoped>
 .head-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
+.head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .resource-item { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 4px; border-bottom: 1px solid #eef2f6; }
 .resource-item:last-child { border-bottom: 0; }
 .res-actions { display: flex; gap: 6px; flex-shrink: 0; }

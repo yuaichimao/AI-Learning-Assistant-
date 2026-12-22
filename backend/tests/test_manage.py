@@ -70,10 +70,20 @@ def test_resource_favorites_toggle(client, headers):
                          json={"targetType": "resource", "targetId": "r_1"})
     assert toggle.status_code == 200 and toggle.json()["data"]["favorited"] is True
     listed = client.get("/api/v1/favorites?targetType=resource", headers=headers["student"]).json()["data"]
-    assert any(x["targetId"] == "r_1" for x in listed)
+    fav_item = next(x for x in listed if x["targetId"] == "r_1")
+    assert fav_item["title"] == "线性表课件"
+    assert fav_item["courseName"] == "数据结构"
     again = client.post("/api/v1/favorites", headers=headers["student"],
                         json={"targetType": "resource", "targetId": "r_1"})
     assert again.json()["data"]["favorited"] is False
     missing = client.post("/api/v1/favorites", headers=headers["student"],
                           json={"targetType": "resource", "targetId": "no_such"})
     assert missing.status_code == 404
+
+    path = client.post("/api/v1/recommend/path", headers=headers["student"],
+                       json={"courseId": "CS101"}).json()["data"]
+    fav_path = client.post("/api/v1/favorites", headers=headers["student"],
+                           json={"targetType": "path", "targetId": path["pathId"]})
+    assert fav_path.status_code == 200
+    path_list = client.get("/api/v1/favorites?targetType=path", headers=headers["student"]).json()["data"]
+    assert any(x["targetId"] == path["pathId"] and x["courseName"] == "数据结构" for x in path_list)

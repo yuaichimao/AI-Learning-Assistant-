@@ -9,6 +9,7 @@
         <router-link v-if="role === 'student'" to="/qa">AI 问答</router-link>
         <router-link v-if="role === 'student'" to="/recommend">学习路径</router-link>
         <router-link v-if="role !== 'admin'" to="/resources">资料库</router-link>
+        <router-link v-if="role === 'student'" to="/favorites">收藏夹</router-link>
         <router-link v-if="role === 'teacher'" to="/teacher">教师端</router-link>
         <router-link v-if="role === 'admin'" to="/admin">管理端</router-link>
       </nav>
