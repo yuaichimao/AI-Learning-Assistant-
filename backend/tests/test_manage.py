@@ -80,10 +80,6 @@ def test_resource_favorites_toggle(client, headers):
                           json={"targetType": "resource", "targetId": "no_such"})
     assert missing.status_code == 404
 
-    path = client.post("/api/v1/recommend/path", headers=headers["student"],
-                       json={"courseId": "CS101"}).json()["data"]
-    fav_path = client.post("/api/v1/favorites", headers=headers["student"],
-                           json={"targetType": "path", "targetId": path["pathId"]})
-    assert fav_path.status_code == 200
-    path_list = client.get("/api/v1/favorites?targetType=path", headers=headers["student"]).json()["data"]
-    assert any(x["targetId"] == path["pathId"] and x["courseName"] == "数据结构" for x in path_list)
+    path_fav = client.post("/api/v1/favorites", headers=headers["student"],
+                           json={"targetType": "path", "targetId": "any_path"})
+    assert path_fav.status_code == 400

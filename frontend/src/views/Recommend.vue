@@ -89,7 +89,6 @@
           <span class="tag green">路径推荐 Agent</span>
           <span v-if="path.agentMode === 'rule'" class="tag gray">规则模式</span>
           <span v-if="path.coldStart" class="tag gray">初始推荐</span>
-          <span class="tag" :class="statusClass(path.status)">状态：{{ statusText[path.status] || path.status }}</span>
         </div>
       </div>
 
@@ -171,14 +170,6 @@
           </div>
         </div>
 
-        <div class="path-actions" v-if="path.items && path.items.length">
-          <button v-if="path.status === 'generated' || path.status === 'favorited'" class="ghost" @click="act('favorite')">
-            {{ path.status === 'favorited' ? '已收藏' : '收藏路径' }}
-          </button>
-          <button v-if="path.status === 'generated' || path.status === 'favorited'" class="primary" @click="act('adopt')">采纳路径</button>
-          <button v-if="path.status === 'generated' || path.status === 'favorited'" class="danger" @click="act('abandon')">放弃</button>
-          <span class="hint">采纳后作为当前学习计划；收藏、采纳、放弃对应路径状态流转。</span>
-        </div>
       </template>
     </section>
   </div>
@@ -196,7 +187,6 @@ const selectedChapterIds = ref([])
 const path = ref(null)
 const error = ref('')
 const generating = ref(false)
-const statusText = { draft: '草稿', generating: '生成中', generated: '已生成', favorited: '已收藏', adopted: '已采纳', abandoned: '已废弃' }
 
 const knowledgePoints = computed(() =>
   (profile.value.chapters || []).flatMap(ch => ch.knowledgePoints || [])
@@ -223,10 +213,6 @@ const pathChapterText = computed(() => {
   const names = (path.value.selectedChapters || []).map(x => x.chapterTitle)
   return names.length ? names.join('、') : '全部章节'
 })
-
-function statusClass(status) {
-  return { generated: '', favorited: 'gray', adopted: 'green', abandoned: 'red' }[status] || 'gray'
-}
 
 function masteryValue(k) {
   return masteryMap.value[k.id] ?? k.mastery ?? 0
@@ -354,15 +340,6 @@ async function generate() {
   } finally {
     generating.value = false
   }
-}
-
-async function act(action) {
-  error.value = ''
-  try {
-    path.value = await http.post(`/recommend/path/${path.value.pathId}/${action}`)
-    const latest = await http.get('/recommend/path/latest', { params: { courseId: courseId.value } })
-    if (latest) path.value = latest
-  } catch (e) { error.value = e.message }
 }
 
 onMounted(async () => {

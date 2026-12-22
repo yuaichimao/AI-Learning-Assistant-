@@ -28,21 +28,6 @@ def latest(courseId: str | None = Query(default=None), db: Session = Depends(get
     return ok(recommend_service.latest_path(db, user, courseId))
 
 
-@router.post("/path/{path_id}/favorite")
-def favorite(path_id: str, db: Session = Depends(get_db), user: User = Depends(require_roles("student"))):
-    return ok(recommend_service.transition_path(db, user, path_id, "favorite"))
-
-
-@router.post("/path/{path_id}/adopt")
-def adopt(path_id: str, db: Session = Depends(get_db), user: User = Depends(require_roles("student"))):
-    return ok(recommend_service.transition_path(db, user, path_id, "adopt"))
-
-
-@router.post("/path/{path_id}/abandon")
-def abandon(path_id: str, db: Session = Depends(get_db), user: User = Depends(require_roles("student"))):
-    return ok(recommend_service.transition_path(db, user, path_id, "abandon"))
-
-
 @router.get("/records")
 def learning_records(courseId: str | None = Query(default=None), db: Session = Depends(get_db),
                      user: User = Depends(require_roles("student"))):

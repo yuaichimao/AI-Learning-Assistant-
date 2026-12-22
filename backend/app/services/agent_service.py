@@ -257,7 +257,7 @@ class AgentService:
         else:
             lines = ["当前课程知识点均已掌握，暂无新的学习路径。"]
         context = "已生成学习路径：\n" + "\n".join(lines)
-        notice = f"已根据学习画像和先修关系生成学习路径（{len(items)} 个知识点），可前往“学习路径”页面查看或采纳。"
+        notice = f"已根据学习画像和先修关系生成学习路径（{len(items)} 个知识点），可前往“学习路径”页面查看章节路线图和分阶段计划。"
         return self._tool_prompt(question, "生成学习路径", context, history), notice, [], "path"
 
     def _tool_profile(self, course: Course, question: str, history) -> tuple:

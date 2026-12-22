@@ -58,20 +58,18 @@ def test_course_without_knowledge_points(client, headers):
     assert resp.status_code == 404
 
 
-def test_path_state_transitions(client, headers):
+def test_path_stages_and_estimated_days(client, headers):
     data = _create_path(client, headers)
+    assert data["stages"]
+    assert data["summary"]["stageCount"] == len(data["stages"])
+    assert sum(stage["totalSteps"] for stage in data["stages"]) == data["summary"]["totalSteps"]
+    assert data["summary"]["estimatedDays"] >= 1
+    for item in data["items"]:
+        assert item["estimatedMinutes"] == 10 + (item["difficulty"] or 1) * 5
+        assert item["stageNo"] >= 1
     path_id = data["pathId"]
-    fav = client.post(f"/api/v1/recommend/path/{path_id}/favorite", headers=headers["student"])
-    assert fav.json()["data"]["status"] == "favorited"
-    adopt = client.post(f"/api/v1/recommend/path/{path_id}/adopt", headers=headers["student"])
-    assert adopt.json()["data"]["status"] == "adopted"
-    again = client.post(f"/api/v1/recommend/path/{path_id}/favorite", headers=headers["student"])
-    assert again.status_code == 400
-
-    second = _create_path(client, headers)
-    abandon = client.post(f"/api/v1/recommend/path/{second['pathId']}/abandon",
-                          headers=headers["student"])
-    assert abandon.json()["data"]["status"] == "abandoned"
+    removed = client.post(f"/api/v1/recommend/path/{path_id}/favorite", headers=headers["student"])
+    assert removed.status_code in {404, 405}
 
 
 def test_latest_path_and_isolation(client, headers):
@@ -86,8 +84,9 @@ def test_latest_path_and_isolation(client, headers):
         "username": "other_student", "password": "pass1234",
     }).json()["data"]
     other = {"Authorization": "Bearer " + login["token"]}
-    resp = client.post(f"/api/v1/recommend/path/{created['pathId']}/adopt", headers=other)
-    assert resp.status_code == 404
+    other_latest = client.get("/api/v1/recommend/path/latest?courseId=CS101", headers=other)
+    assert other_latest.status_code == 200
+    assert other_latest.json()["data"] is None
 
 
 def test_learning_profile_records(client, headers):

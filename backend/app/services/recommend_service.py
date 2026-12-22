@@ -311,7 +311,7 @@ def _path_payload(db: Session, user, path: LearningPath, items: list[PathItem]) 
             "masteryStatus": state,
             "statusText": STATUS_TEXT[state],
             "priority": priority,
-            "estimatedMinutes": 20 + (kp.difficulty or 1) * 15,
+            "estimatedMinutes": 10 + (kp.difficulty or 1) * 5,
             "resources": [r.title for r in resources.get(kp.id, [])[:3]],
             "chapterId": chapter_id,
             "chapterName": chapter_titles.get(chapter_id, ""),
@@ -523,22 +523,3 @@ def latest_path(db: Session, user, course_id: str | None = None) -> dict | None:
         query = query.filter(LearningPath.course_id == course_id)
     path = query.order_by(LearningPath.created_at.desc()).first()
     return get_path(db, user, path.id) if path else None
-
-
-def transition_path(db: Session, user, path_id: str, action: str) -> dict:
-    path = db.get(LearningPath, path_id)
-    if not path or path.student_id != user.id:
-        raise AppError("学习路径不存在", 404)
-    allowed = {
-        "favorite": ({"generated"}, "favorited"),
-        "adopt": ({"generated", "favorited"}, "adopted"),
-        "abandon": ({"draft", "generated", "favorited"}, "abandoned"),
-    }
-    if action not in allowed:
-        raise AppError("不支持的路径操作", 400)
-    from_status, to_status = allowed[action]
-    if path.status not in from_status:
-        raise AppError(f"当前状态 {path.status} 不能执行该操作", 400)
-    path.status = to_status
-    db.commit()
-    return get_path(db, user, path_id)
