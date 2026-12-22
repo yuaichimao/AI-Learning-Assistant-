@@ -143,7 +143,8 @@
         <span><strong>{{ u.username }}</strong>（{{ u.name || '-' }}）</span>
         <span class="tag">{{ roleText[u.role] || u.role }}</span>
         <span class="tag" :class="u.status === 'active' ? 'green' : 'red'">{{ u.status === 'active' ? '正常' : '已停用' }}</span>
-        <button class="ghost small" @click="toggleUser(u)">{{ u.status === 'active' ? '停用' : '启用' }}</button>
+        <button v-if="u.id !== currentUserId" class="ghost small" @click="toggleUser(u)">{{ u.status === 'active' ? '停用' : '启用' }}</button>
+        <span v-else class="tag gray">当前账号</span>
       </div>
     </div>
 
@@ -173,6 +174,7 @@ const selectedChapter = ref(null)
 const stats = ref(null)
 const logs = ref([])
 const users = ref([])
+const currentUserId = ref('')
 const roleText = { student: '学生', teacher: '教师', admin: '管理员' }
 const error = ref('')
 const message = ref('')
@@ -308,6 +310,7 @@ async function loadUsers() {
 }
 
 async function toggleUser(u) {
+  if (u.id === currentUserId.value) return
   error.value = ''
   try {
     const status = u.status === 'active' ? 'disabled' : 'active'
@@ -319,6 +322,8 @@ async function toggleUser(u) {
 onMounted(async () => {
   try {
     courses.value = await http.get('/courses')
+    const me = await http.get('/auth/me')
+    currentUserId.value = me.id
     await loadConfig()
     await loadResources()
     await loadLogs()
