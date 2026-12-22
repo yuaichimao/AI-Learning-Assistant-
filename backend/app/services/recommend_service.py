@@ -129,33 +129,55 @@ def _goal_terms(goal: str) -> list[str]:
         return []
     for word in GOAL_ACTION_WORDS:
         text = text.replace(word, " ")
-    text = re.sub(r"[，,。；;、：:（）()和与及/\s]+", " ", text)
+    text = re.sub(r"[，,。；;、：:（）()/\s]+", " ", text)
     terms = []
-    for term in text.split():
-        term = term.strip()
-        if term and term not in terms:
-            terms.append(term)
-    return terms[:5]
+    for phrase in text.split():
+        phrase = phrase.strip()
+        if not phrase:
+            continue
+        if phrase not in terms:
+            terms.append(phrase)
+        for part in re.split(r"[和与及]", phrase):
+            part = part.strip()
+            if part and part not in terms:
+                terms.append(part)
+    return terms[:6]
 
 
 def _goal_targets(points: list[KnowledgePoint], resources: dict, goal: str) -> set[str]:
     terms = _goal_terms(goal)
     if not terms:
         return set()
-    scores = {}
+    # 名称命中优先：避免课件正文中偶然提到某个词就抢走目标知识点
+    name_scores = {}
     for p in points:
-        text_parts = [p.name]
-        for r in resources.get(p.id, []):
-            text_parts.append(r.title or "")
-            text_parts.append((r.content or "")[:2000])
-        haystack = " ".join(text_parts).lower()
-        score = sum(len(term) for term in terms if term.lower() in haystack)
+        name = (p.name or "").lower()
+        score = 0
+        for term in terms:
+            t = term.lower()
+            if t == name:
+                score += len(term) * 20
+            elif t in name:
+                score += len(term) * 10
         if score > 0:
-            scores[p.id] = score
-    if not scores:
+            name_scores[p.id] = score
+    if name_scores:
+        best = max(name_scores.values())
+        return {pid for pid, sc in name_scores.items() if sc == best}
+    content_scores = {}
+    for p in points:
+        parts = []
+        for r in resources.get(p.id, []):
+            parts.append(r.title or "")
+            parts.append((r.content or "")[:2000])
+        haystack = " ".join(parts).lower()
+        score = sum(len(term) for term in terms if len(term) >= 2 and term.lower() in haystack)
+        if score > 0:
+            content_scores[p.id] = score
+    if not content_scores:
         return set()
-    best = max(scores.values())
-    return {pid for pid, sc in scores.items() if sc == best}
+    best = max(content_scores.values())
+    return {pid for pid, sc in content_scores.items() if sc == best}
 
 
 def get_profile(db: Session, user, course_id: str) -> dict:
@@ -449,6 +471,8 @@ def generate_path(db: Session, user, course_id: str, goal: str = "") -> dict:
         for idx, p in enumerate(agent_points, start=1):
             m = mastery.get(p.id, 0)
             reason = agent_reasons.get(p.id) or _reason_for(p, m, targets, point_map, candidate_ids, goal)
+            if p.id in targets and "目标相关" not in reason:
+                reason = "目标相关：" + reason
             items.append(PathItem(
                 path_id=path.id,
                 knowledge_point_id=p.id,
