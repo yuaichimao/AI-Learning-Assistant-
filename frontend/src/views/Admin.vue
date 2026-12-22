@@ -137,7 +137,7 @@
     </div>
 
     <div class="card" style="margin-top:18px">
-      <h3 style="margin-top:0">用户与角色管理</h3>
+      <h3 style="margin-top:0">用户账号管理</h3>
       <div v-if="!users.length" class="hint">暂无用户</div>
       <div v-for="u in users" :key="u.id" class="item user-row">
         <span><strong>{{ u.username }}</strong>（{{ u.name || '-' }}）</span>
@@ -145,52 +145,6 @@
         <span class="tag" :class="u.status === 'active' ? 'green' : 'red'">{{ u.status === 'active' ? '正常' : '已停用' }}</span>
         <button class="ghost small" @click="toggleUser(u)">{{ u.status === 'active' ? '停用' : '启用' }}</button>
       </div>
-    </div>
-
-    <div class="card" style="margin-top:18px">
-      <h3 style="margin-top:0">课程与知识点管理</h3>
-      <div class="row">
-        <input v-model="newCourse.id" placeholder="课程编号（可空）" style="width:150px" />
-        <input v-model="newCourse.name" placeholder="课程名称" style="flex:1; min-width:150px" />
-        <input v-model="newCourse.description" placeholder="课程简介" style="flex:2; min-width:200px" />
-        <button class="primary small" @click="addCourse">新增课程</button>
-      </div>
-      <div class="row">
-        <label class="field-label">管理课程</label>
-        <select v-model="manageCourseId" @change="loadManageCourse" style="min-width:180px">
-          <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}（{{ c.id }}）</option>
-        </select>
-        <button class="ghost small" @click="loadManageCourse">刷新</button>
-      </div>
-      <div v-if="manageCourseId" class="manage-grid">
-        <div>
-          <div class="manage-title">章节</div>
-          <div v-if="!manageChapters.length" class="hint">暂无章节</div>
-          <div v-for="ch in manageChapters" :key="ch.id" class="manage-row">
-            <span>{{ ch.orderNo }}. {{ ch.title }}</span>
-          </div>
-          <div class="row" style="margin-bottom:0">
-            <input v-model="newChapterTitle" placeholder="新章节标题" style="flex:1; min-width:140px" />
-            <button class="ghost small" @click="addChapter">添加章节</button>
-          </div>
-        </div>
-        <div>
-          <div class="manage-title">知识点</div>
-          <div v-if="!manageKps.length" class="hint">暂无知识点</div>
-          <div v-for="kp in manageKps" :key="kp.id" class="manage-row">
-            <span>{{ kp.orderNo }}. {{ kp.name }}（难度 {{ kp.difficulty }}）</span>
-          </div>
-          <div class="row" style="margin-bottom:0">
-            <input v-model="newKp.name" placeholder="知识点名称" style="flex:1; min-width:120px" />
-            <select v-model="newKp.prerequisiteId" style="width:140px">
-              <option value="">无先修</option>
-              <option v-for="kp in manageKps" :key="kp.id" :value="kp.id">{{ kp.name }}</option>
-            </select>
-            <button class="ghost small" @click="addKp">添加知识点</button>
-          </div>
-        </div>
-      </div>
-      <p v-if="manageMessage" class="ok-msg">{{ manageMessage }}</p>
     </div>
 
     <div class="card" style="margin-top:18px">
@@ -219,13 +173,6 @@ const selectedChapter = ref(null)
 const stats = ref(null)
 const logs = ref([])
 const users = ref([])
-const manageCourseId = ref('')
-const manageChapters = ref([])
-const manageKps = ref([])
-const manageMessage = ref('')
-const newCourse = reactive({ id: '', name: '', description: '', credit: 2 })
-const newChapterTitle = ref('')
-const newKp = reactive({ name: '', prerequisiteId: '' })
 const roleText = { student: '学生', teacher: '教师', admin: '管理员' }
 const error = ref('')
 const message = ref('')
@@ -369,62 +316,6 @@ async function toggleUser(u) {
   } catch (e) { error.value = e.message }
 }
 
-async function loadManageCourse() {
-  if (!manageCourseId.value) return
-  try {
-    const [chs, kps] = await Promise.all([
-      http.get(`/courses/${manageCourseId.value}/chapters`),
-      http.get(`/courses/${manageCourseId.value}/knowledge-points`),
-    ])
-    manageChapters.value = chs || []
-    manageKps.value = kps || []
-  } catch (e) { error.value = e.message }
-}
-
-async function refreshCourses() {
-  try {
-    courses.value = await http.get('/courses')
-    if (courses.value.length && !manageCourseId.value) manageCourseId.value = courses.value[0].id
-    await loadManageCourse()
-    await loadResources()
-  } catch (e) { error.value = e.message }
-}
-
-async function addCourse() {
-  error.value = ''; manageMessage.value = ''
-  try {
-    const c = await http.post('/admin/courses', { ...newCourse })
-    manageMessage.value = `已创建课程：${c.name}（${c.id}）`
-    newCourse.id = ''; newCourse.name = ''; newCourse.description = ''
-    manageCourseId.value = c.id
-    await refreshCourses()
-  } catch (e) { error.value = e.message }
-}
-
-async function addChapter() {
-  error.value = ''; manageMessage.value = ''
-  try {
-    const orderNo = manageChapters.value.length + 1
-    await http.post('/admin/chapters', { courseId: manageCourseId.value, title: newChapterTitle.value, orderNo })
-    newChapterTitle.value = ''
-    manageMessage.value = '章节已添加'
-    await loadManageCourse()
-  } catch (e) { error.value = e.message }
-}
-
-async function addKp() {
-  error.value = ''; manageMessage.value = ''
-  try {
-    await http.post('/admin/knowledge-points', {
-      courseId: manageCourseId.value, name: newKp.name, difficulty: 1,
-      prerequisiteId: newKp.prerequisiteId || null, orderNo: manageKps.value.length + 1,
-    })
-    newKp.name = ''; newKp.prerequisiteId = ''
-    manageMessage.value = '知识点已添加'
-    await loadManageCourse()
-  } catch (e) { error.value = e.message }
-}
-
 onMounted(async () => {
   try {
     courses.value = await http.get('/courses')
@@ -432,8 +323,6 @@ onMounted(async () => {
     await loadResources()
     await loadLogs()
     await loadUsers()
-    if (courses.value.length) manageCourseId.value = courses.value[0].id
-    await loadManageCourse()
   } catch (e) { error.value = e.message }
 })
 </script>
@@ -463,8 +352,4 @@ onMounted(async () => {
 .config-summary { margin-top: 10px; font-size: 13px; color: #64748b; background: #f7fafc; border-radius: 6px; padding: 8px 10px; }
 .log-row { display: flex; gap: 10px; align-items: center; font-size: 13px; flex-wrap: wrap; }
 .user-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.manage-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-.manage-title { font-size: 13px; font-weight: bold; color: #475569; margin: 8px 0 6px; }
-.manage-row { font-size: 13px; color: #334155; padding: 6px 0; border-bottom: 1px dashed #eef2f6; }
-@media (max-width: 760px) { .manage-grid { grid-template-columns: 1fr; } }
 </style>

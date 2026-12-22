@@ -29,20 +29,18 @@ def test_user_status_management(client, headers):
     assert self_disable.status_code == 400
 
 
-def test_admin_course_chapter_knowledge_point(client, headers):
-    course = client.post("/api/v1/admin/courses", headers=headers["admin"],
-                         json={"id": "CS999", "name": "测试课程", "description": "测试", "credit": 2}).json()["data"]
-    assert course["id"] == "CS999"
-    chapter = client.post("/api/v1/admin/chapters", headers=headers["admin"],
-                          json={"courseId": "CS999", "title": "第1章 测试", "orderNo": 1}).json()["data"]
-    kp = client.post("/api/v1/admin/knowledge-points", headers=headers["admin"],
-                     json={"courseId": "CS999", "name": "测试知识点", "difficulty": 2, "orderNo": 1}).json()["data"]
-    assert kp["courseId"] == "CS999"
-    chapters = client.get("/api/v1/courses/CS999/chapters", headers=headers["admin"]).json()["data"]
-    assert chapters[0]["id"] == chapter["id"]
-    bad_pre = client.post("/api/v1/admin/knowledge-points", headers=headers["admin"],
-                          json={"courseId": "CS999", "name": "错误先修", "prerequisiteId": "kp_1"})
-    assert bad_pre.status_code == 400
+def test_admin_audit_records(client, headers):
+    upload = client.post("/api/v1/resources", headers=headers["teacher"],
+                         data={"title": "审核记录测试资源", "chapterId": "ch_1", "content": "审核记录测试正文。"})
+    assert upload.status_code == 200
+    rid = upload.json()["data"]["id"]
+    audit = client.post("/api/v1/admin/audit", headers=headers["admin"],
+                        json={"targetType": "resource", "targetId": rid, "result": "approved", "remark": "审核通过"})
+    assert audit.status_code == 200
+    records = client.get("/api/v1/admin/audit-records", headers=headers["admin"]).json()["data"]
+    assert any(r["targetId"] == rid and r["result"] == "approved" for r in records)
+    assert client.post("/api/v1/admin/courses", headers=headers["admin"],
+                       json={"name": "不应存在的课程"}).status_code in {404, 405}
 
 
 def test_resource_favorites_toggle(client, headers):
