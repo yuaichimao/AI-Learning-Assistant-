@@ -169,7 +169,16 @@
     </div>
 
     <div class="card" style="margin-top:18px">
-      <h3 style="margin-top:0">最近 AI 调用</h3>
+      <div class="log-head">
+        <div>
+          <h3 style="margin:0">最近 AI 调用</h3>
+          <div class="hint" style="margin-top:4px">共 {{ logs.length }} 条记录<span v-if="logRefreshedAt"> · 最近刷新 {{ logRefreshedAt }}</span></div>
+        </div>
+        <div class="log-actions">
+          <span v-if="logFeedback" class="log-feedback">{{ logFeedback }}</span>
+          <button class="ghost small" :disabled="logLoading" @click="loadLogs(true)">{{ logLoading ? '刷新中…' : '刷新日志' }}</button>
+        </div>
+      </div>
       <div v-if="!logs.length" class="hint">暂无调用记录</div>
       <div v-for="log in logs" :key="log.id" class="item log-row">
         <span class="tag">{{ log.agentText || log.agent }}</span>
@@ -180,7 +189,6 @@
         <span>{{ log.latencyMs }} ms</span>
         <span class="hint">{{ log.error }}</span>
       </div>
-      <button class="ghost small" @click="loadLogs">刷新日志</button>
     </div>
   </div>
 </template>
@@ -201,6 +209,9 @@ const currentUserId = ref('')
 const roleText = { student: '学生', teacher: '教师', admin: '管理员' }
 const error = ref('')
 const message = ref('')
+const logLoading = ref(false)
+const logRefreshedAt = ref('')
+const logFeedback = ref('')
 const statusText = { pending: '审批与处理中', approved: '已通过', rejected: '未通过' }
 function displayReason(text) { return (text || '').replace(/^AI 审批与处理：/, '') || '未填写具体理由' }
 const config = reactive({ provider: 'mock', model: 'deepseek-flash', baseUrl: '', apiKey: '', enabled: false, timeout: 90, webSearchEnabled: false, tavilyApiKey: '' })
@@ -386,8 +397,24 @@ async function saveConfig() {
   } catch (e) { error.value = e.message }
 }
 
-async function loadLogs() {
-  try { logs.value = await http.get('/admin/call-logs') } catch (e) { error.value = e.message }
+async function loadLogs(manual = false) {
+  if (logLoading.value) return
+  logLoading.value = true
+  logFeedback.value = ''
+  try {
+    logs.value = (await http.get('/admin/call-logs')) || []
+    const now = new Date()
+    logRefreshedAt.value = now.toLocaleTimeString('zh-CN', { hour12: false })
+    if (manual) {
+      const text = `已刷新，共 ${logs.value.length} 条`
+      logFeedback.value = text
+      setTimeout(() => { if (logFeedback.value === text) logFeedback.value = '' }, 2600)
+    }
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    logLoading.value = false
+  }
 }
 
 async function loadUsers() {
@@ -440,6 +467,9 @@ onMounted(async () => {
 .check { display: flex; align-items: center; gap: 5px; font-size: 14px; white-space: nowrap; }
 .check input { padding: 0; }
 .config-summary { margin-top: 10px; font-size: 13px; color: #64748b; background: #f7fafc; border-radius: 6px; padding: 8px 10px; }
+.log-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+.log-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.log-feedback { color: #1e8449; font-size: 12px; }
 .log-row { display: flex; gap: 10px; align-items: center; font-size: 13px; flex-wrap: wrap; }
 .user-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .res-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 8px; }
