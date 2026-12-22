@@ -1,4 +1,4 @@
-"""教师上传资料处理：从 PDF / PPT(X) / DOCX / TXT / MD 中提取可检索正文。"""
+"""教师上传资料处理：从 PDF / PPTX / DOCX / TXT / MD 中提取可检索正文（旧版 .ppt 不支持，会提示另存为 .pptx）。"""
 import io
 import re
 import shutil

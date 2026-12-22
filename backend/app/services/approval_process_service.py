@@ -205,7 +205,7 @@ def ai_review_resource(db: Session, admin: User, resource_id: str) -> dict:
     category_label = resource_service.category_text(resource.category)
     scope_label = resource_service.scope_text(resource.scope or ("chapter" if resource.chapter_id else "course"))
     content = (resource.content or "").strip()
-    # 审批与处理阶段：确保 PDF / PPT(X) / DOCX 已转成可读正文，供切片与 RAG 检索使用。
+    # 审批与处理阶段：确保 PDF / PPTX / DOCX 已转成可读正文，供切片与 RAG 检索使用。
     if not content and resource.file_path:
         import os
         if os.path.isfile(resource.file_path):

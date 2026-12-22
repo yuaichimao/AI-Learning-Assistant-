@@ -9,13 +9,13 @@
 
     <h3>上传课程资源</h3>
     <p class="hint">一次可选择或拖拽多个文件；所属课程、章节、资料范围（按章节/期中/期末/全课程整本）、课件/课本/习题分类和关联知识点由审批与处理 Agent 自动判断，若属于新课程或新章节会自动创建。</p>
-    <input ref="fileInput" type="file" class="file-input" accept=".pdf,.ppt,.pptx,.docx,.txt,.md" multiple @change="onFile" />
+    <input ref="fileInput" type="file" class="file-input" accept=".pdf,.pptx,.docx,.txt,.md" multiple @change="onFile" />
     <div class="upload-area" :class="{ dragging: dragOver, 'has-file': files.length > 0 }"
          @click="openFilePicker" @dragover.prevent="onDragOver" @dragleave.prevent="onDragLeave" @drop.prevent="onDrop">
       <div class="upload-icon">＋</div>
       <div class="upload-text">
         <strong>{{ files.length ? `已选择 ${files.length} 个文件` : '点击选择文件，或将多个文件拖到这里' }}</strong>
-        <span class="hint">支持 PDF、PPT/PPTX、DOCX、TXT、MD，可一次上传多个文件</span>
+        <span class="hint">支持 PDF、PPTX、DOCX、TXT、MD，可一次上传多个文件（旧版 .ppt 请先另存为 .pptx）</span>
       </div>
     </div>
     <ul v-if="files.length" class="file-list">
@@ -120,7 +120,7 @@ const overviewRows = computed(() => {
 
 function statusClass(s) { return s === 'approved' ? 'green' : s === 'rejected' ? 'red' : 'gray' }
 function openFilePicker() { fileInput.value?.click() }
-function isAllowedFile(f) { return /\.(pdf|ppt|pptx|docx|txt|md)$/i.test(f?.name || '') }
+function isAllowedFile(f) { return /\.(pdf|pptx|docx|txt|md)$/i.test(f?.name || '') }
 function addFiles(list) {
   const incoming = Array.from(list || [])
   if (!incoming.length) return
