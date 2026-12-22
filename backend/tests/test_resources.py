@@ -55,6 +55,10 @@ def test_teacher_cannot_upload_for_student_and_invalid_input(client, headers):
                              data={"title": "x", "chapterId": "no_ch", "content": "abc"})
     assert no_chapter.status_code == 404
 
+    bad_category = client.post("/api/v1/resources", headers=headers["teacher"],
+                               data={"title": "x", "chapterId": "ch_1", "content": "abc", "category": "other"})
+    assert bad_category.status_code == 400
+
 
 def test_rejected_resource_not_indexed_and_version_increments(client, headers):
     up = client.post("/api/v1/resources", headers=headers["teacher"],
@@ -125,6 +129,24 @@ def test_resource_library_and_detail(client, headers):
     assert download.status_code == 200
     assert "attachment" in download.headers.get("content-disposition", "")
     assert "二叉树" in download.text
+
+    # 教师上传习题并审核通过后，资料库可按教材/习题分类筛选
+    exercise = client.post(
+        "/api/v1/resources", headers=headers["teacher"],
+        data={"title": "链式存储习题", "chapterId": "ch_1", "content": "已知线性表采用链式存储，请分析插入和删除操作的时间复杂度。", "category": "exercise"},
+    ).json()["data"]
+    assert exercise["category"] == "exercise" and exercise["categoryText"] == "习题"
+    approve_exercise = client.post("/api/v1/admin/audit", headers=headers["admin"], json={
+        "targetType": "resource", "targetId": exercise["id"], "result": "approved", "remark": "习题审核通过",
+    })
+    assert approve_exercise.status_code == 200
+    only_exercise = client.get("/api/v1/resources/library?category=exercise", headers=headers["student"]).json()["data"]
+    assert [r["id"] for r in only_exercise] == [exercise["id"]]
+    assert only_exercise[0]["categoryText"] == "习题"
+    textbooks = client.get("/api/v1/resources/library?category=textbook", headers=headers["student"]).json()["data"]
+    assert len(textbooks) == 6 and exercise["id"] not in [r["id"] for r in textbooks]
+    course_exercise = client.get("/api/v1/courses/CS101/resources?category=exercise", headers=headers["student"]).json()["data"]
+    assert [r["id"] for r in course_exercise] == [exercise["id"]]
 
 
 def test_teacher_mine_and_pending_detail_visibility(client, headers):

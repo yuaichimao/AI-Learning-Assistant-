@@ -17,6 +17,10 @@
       <select v-model="chapterId" style="width:200px">
         <option v-for="c in chapters" :key="c.id" :value="c.id">{{ c.title }}</option>
       </select>
+      <select v-model="category" style="width:110px">
+        <option value="textbook">教材</option>
+        <option value="exercise">习题</option>
+      </select>
       <button class="ghost small" @click="showNewCourse = !showNewCourse">{{ showNewCourse ? '取消' : '新增课程' }}</button>
       <button class="ghost small" :disabled="!courseId" @click="showNewChapter = !showNewChapter">{{ showNewChapter ? '取消' : '新增章节' }}</button>
     </div>
@@ -52,6 +56,7 @@
     <div v-for="r in mine" :key="r.id" class="item">
       <div class="res-line">
         <strong>{{ r.title }}</strong>
+        <span class="tag">{{ r.categoryText || (r.category === 'exercise' ? '习题' : '教材') }}</span>
         <span class="tag">{{ r.courseName }} · {{ r.chapterTitle }}</span>
         <span :class="['tag', statusClass(r.status)]">{{ statusText[r.status] || r.status }}</span>
       </div>
@@ -74,6 +79,7 @@ const knowledgePoints = ref([])
 const selectedKps = ref([])
 const title = ref('')
 const chapterId = ref('')
+const category = ref('textbook')
 const content = ref('')
 const file = ref(null)
 const error = ref('')
@@ -167,11 +173,12 @@ async function upload() {
   form.append('title', title.value)
   form.append('chapterId', chapterId.value)
   form.append('knowledgePointIds', selectedKps.value.join(','))
+  form.append('category', category.value)
   form.append('content', content.value)
   if (file.value) form.append('file', file.value)
   try {
     const data = await http.post('/resources', form)
-    message.value = `已提交：${data.title}（${statusText[data.status] || data.status}），等待审批与处理`
+    message.value = `已提交：${data.title}（${data.categoryText || (category.value === 'exercise' ? '习题' : '教材')}，${statusText[data.status] || data.status}），等待审批与处理`
     title.value = ''
     content.value = ''
     file.value = null

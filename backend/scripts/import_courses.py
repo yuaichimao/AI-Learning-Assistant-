@@ -167,8 +167,8 @@ def main():
             ]
             f = item["file"]
             cur.execute(
-                "INSERT INTO course_resource (id, chapter_id, teacher_id, title, file_type, file_size, file_path, content, status, index_status, kb_version, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'approved', 'indexed', 1, CURRENT_TIMESTAMP)",
+                "INSERT INTO course_resource (id, chapter_id, teacher_id, title, category, file_type, file_size, file_path, content, status, index_status, kb_version, created_at) "
+                "VALUES (?, ?, ?, ?, 'textbook', ?, ?, ?, ?, 'approved', 'indexed', 1, CURRENT_TIMESTAMP)",
                 (r_id, ch_id, teacher_id, item["title"], f.suffix.lower().lstrip("."), f.stat().st_size, str(f), item["text"]),
             )
             for j, kp in enumerate(kp_items, start=1):

@@ -193,6 +193,7 @@ def ai_review_resource(db: Session, admin: User, resource_id: str) -> dict:
         raise AppError("仅审批与处理中的资源可以执行 AI 审批与处理", 400)
 
     title = resource.title or ""
+    category_label = resource_service.category_text(resource.category)
     content = (resource.content or "").strip()
     # 审批与处理阶段：确保 PDF / PPT(X) / DOCX 已转成可读正文，供切片与 RAG 检索使用。
     if not content and resource.file_path:
@@ -269,7 +270,7 @@ def ai_review_resource(db: Session, admin: User, resource_id: str) -> dict:
                 "6. 网络资料只作为辅助线索，不能代替课程资料判断。\n"
                 "请只输出 JSON，格式：{\"decision\":\"approved\" 或 \"rejected\",\"reason\":\"简要中文理由\"}\n"
                 f"课程：{course.name}\n章节：{chapter.title}\n"
-                f"资料标题：{title}\n关联知识点：{kp_text}\n"
+                f"资料标题：{title}\n资料分类：{category_label}（教材或习题）\n关联知识点：{kp_text}\n"
                 f"本章节已有资料：\n{existing_text}\n{web_text}"
                 f"待审批与处理资料正文：\n{content[:MAX_REVIEW_CHARS]}"
             )

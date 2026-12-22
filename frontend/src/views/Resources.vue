@@ -3,7 +3,7 @@
     <div class="head-row">
       <div>
         <h2>课程资料库</h2>
-        <p class="hint">可查看全部课程已审核资料，支持按课程筛选和关键词搜索。</p>
+        <p class="hint">可查看全部课程已审核资料，支持按课程、资料分类（教材/习题）筛选和关键词搜索。</p>
       </div>
       <div class="head-actions">
         <button class="ghost small" @click="router.push('/favorites')">我的收藏</button>
@@ -16,6 +16,11 @@
         <option value="">全部课程</option>
         <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}</option>
       </select>
+      <select v-model="category" style="width: 130px" @change="load">
+        <option value="">全部分类</option>
+        <option value="textbook">教材</option>
+        <option value="exercise">习题</option>
+      </select>
       <input v-model="keyword" placeholder="输入标题或正文关键词" style="flex:1; min-width:200px" @keyup.enter="load" />
       <button class="primary" @click="load">搜索</button>
     </div>
@@ -26,9 +31,10 @@
       <div class="res-main">
         <div class="res-title-row">
           <strong>{{ r.title }}</strong>
+          <span class="tag">{{ r.categoryText || (r.category === 'exercise' ? '习题' : '教材') }}</span>
           <span class="tag">{{ r.courseName }}</span>
           <span class="tag gray">{{ r.chapterTitle }}</span>
-          <span class="tag green">{{ r.fileType.toUpperCase() }}</span>
+          <span class="tag gray">{{ r.fileType.toUpperCase() }}</span>
         </div>
         <div class="res-summary">{{ r.summary }}…</div>
         <div class="res-meta">知识库版本 v{{ r.kbVersion }} · {{ r.indexStatus === 'indexed' ? '已进入知识库' : '未索引' }}</div>
@@ -52,6 +58,7 @@ const router = useRouter()
 const courses = ref([])
 const courseId = ref('')
 const keyword = ref('')
+const category = ref('')
 const resources = ref([])
 const error = ref('')
 const favIds = ref(new Set())
@@ -59,7 +66,7 @@ const favIds = ref(new Set())
 async function load() {
   error.value = ''
   try {
-    resources.value = await http.get('/resources/library', { params: { courseId: courseId.value, q: keyword.value } })
+    resources.value = await http.get('/resources/library', { params: { courseId: courseId.value, q: keyword.value, category: category.value } })
   } catch (e) { error.value = e.message }
 }
 

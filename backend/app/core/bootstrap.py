@@ -34,10 +34,22 @@ def _ensure_path_columns() -> None:
             conn.execute(text("ALTER TABLE learning_path ADD COLUMN chapter_ids VARCHAR(500) DEFAULT ''"))
 
 
+def _ensure_resource_columns() -> None:
+    """已有数据库补充资源分类列（教材/习题）。"""
+    inspector = inspect(engine)
+    if "course_resource" not in inspector.get_table_names():
+        return
+    cols = {c["name"] for c in inspector.get_columns("course_resource")}
+    with engine.begin() as conn:
+        if "category" not in cols:
+            conn.execute(text("ALTER TABLE course_resource ADD COLUMN category VARCHAR(16) DEFAULT 'textbook'"))
+
+
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
     _ensure_ai_config_columns()
     _ensure_path_columns()
+    _ensure_resource_columns()
     if not get_settings().auto_seed:
         return
     db = SessionLocal()

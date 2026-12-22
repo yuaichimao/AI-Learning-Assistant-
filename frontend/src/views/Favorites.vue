@@ -15,9 +15,10 @@
         <div class="item-main">
           <div class="title-row">
             <strong>{{ r.title }}</strong>
+            <span class="tag">{{ r.categoryText || (r.category === 'exercise' ? '习题' : '教材') }}</span>
             <span class="tag">{{ r.courseName }}</span>
             <span class="tag gray">{{ r.chapterTitle }}</span>
-            <span class="tag green">{{ (r.fileType || 'txt').toUpperCase() }}</span>
+            <span class="tag gray">{{ (r.fileType || 'txt').toUpperCase() }}</span>
           </div>
           <div class="summary">{{ r.summary }}…</div>
         </div>

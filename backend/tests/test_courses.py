@@ -11,6 +11,7 @@ def test_list_course_resources(client, headers):
     data = resp.json()["data"]
     assert len(data) == 5
     assert all(r["indexStatus"] == "indexed" for r in data)
+    assert all(r["category"] == "textbook" and r["categoryText"] == "教材" for r in data)
 
 
 def test_keyword_search(client, headers):

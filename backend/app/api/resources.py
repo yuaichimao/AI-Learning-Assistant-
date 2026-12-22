@@ -21,10 +21,11 @@ router = APIRouter(prefix="/api/v1", tags=["课程资源"])
 def resource_library(
     courseId: str | None = Query(default=None),
     q: str = Query(default=""),
+    category: str = Query(default=""),
     db: Session = Depends(get_db),
     user: User = Depends(require_roles("student", "teacher", "admin")),
 ):
-    return ok(resource_service.list_library(db, courseId, q))
+    return ok(resource_service.list_library(db, courseId, q, category))
 
 
 @router.get("/resources/mine")
@@ -64,6 +65,7 @@ async def upload_resource(
     chapterId: str = Form(...),
     knowledgePointIds: str = Form(default=""),
     content: str = Form(default=""),
+    category: str = Form(default="textbook"),
     file: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
     user: User = Depends(require_roles("teacher")),
@@ -72,11 +74,13 @@ async def upload_resource(
     kp_ids = [x.strip() for x in knowledgePointIds.split(",") if x.strip()]
     resource = resource_service.create_resource(
         db, user, title, chapterId,
-        file.filename if file else None, data, content, kp_ids,
+        file.filename if file else None, data, content, kp_ids, category,
     )
     return ok({
         "id": resource.id,
         "title": resource.title,
+        "category": resource.category,
+        "categoryText": resource_service.category_text(resource.category),
         "status": resource.status,
         "indexStatus": resource.index_status,
     }, "上传成功，进入审批与处理")

@@ -39,6 +39,7 @@ def create_course(req: CourseCreateRequest, db: Session = Depends(get_db),
 def list_course_resources(
     course_id: str,
     q: str = Query(default=""),
+    category: str = Query(default=""),
     db: Session = Depends(get_db),
     user: User = Depends(require_roles("student", "teacher")),
 ):
@@ -52,6 +53,10 @@ def list_course_resources(
         CourseResource.status == "approved",
     )
     rows = query.order_by(CourseResource.created_at.desc()).all()
+    if category:
+        from app.services.resource_service import normalize_category
+        cat = normalize_category(category)
+        rows = [r for r in rows if (r.category or "textbook") == cat]
     keyword = (q or "").strip().lower()
     if keyword:
         rows = [r for r in rows if keyword in r.title.lower() or keyword in (r.content or "").lower()]
@@ -59,6 +64,8 @@ def list_course_resources(
         {
             "id": r.id,
             "title": r.title,
+            "category": r.category or "textbook",
+            "categoryText": "习题" if (r.category or "textbook") == "exercise" else "教材",
             "chapterId": r.chapter_id,
             "fileType": r.file_type,
             "indexStatus": r.index_status,

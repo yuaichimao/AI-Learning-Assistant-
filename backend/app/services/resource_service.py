@@ -18,6 +18,22 @@ from app.models import (
 from app.services import qa_service
 from app.services.document_processor import ALLOWED_EXT, process_file
 
+RESOURCE_CATEGORIES = {"textbook": "教材", "exercise": "习题"}
+
+
+def normalize_category(value: str | None, *, strict: bool = True) -> str:
+    raw = (value or "textbook").strip().lower()
+    aliases = {"教材": "textbook", "课本": "textbook", "讲义": "textbook", "习题": "exercise", "练习题": "exercise", "题目": "exercise"}
+    raw = aliases.get(raw, raw)
+    if raw not in RESOURCE_CATEGORIES:
+        if strict:
+            raise AppError("资料分类仅支持教材（textbook）或习题（exercise）", 400)
+        return ""
+    return raw
+
+
+def category_text(value: str | None) -> str:
+    return RESOURCE_CATEGORIES.get(value or "textbook", "教材")
 
 
 def create_resource(
@@ -29,9 +45,11 @@ def create_resource(
     file_bytes: bytes | None,
     content: str,
     knowledge_point_ids: list[str],
+    category: str = "textbook",
 ) -> CourseResource:
     if not title.strip():
         raise AppError("资源标题不能为空", 400)
+    category = normalize_category(category)
     chapter = db.get(Chapter, chapter_id)
     if not chapter:
         raise AppError("章节不存在", 404)
@@ -70,6 +88,7 @@ def create_resource(
         chapter_id=chapter_id,
         teacher_id=teacher.id,
         title=title.strip(),
+        category=category,
         file_type=ext,
         file_size=len(data),
         file_path=path,
@@ -157,6 +176,8 @@ def serialize_resource(db: Session, r: CourseResource, with_content: bool = Fals
     data = {
         "id": r.id,
         "title": r.title,
+        "category": r.category or "textbook",
+        "categoryText": category_text(r.category),
         "courseId": course.id if course else "",
         "courseName": course.name if course else "",
         "chapterId": r.chapter_id,
@@ -179,8 +200,11 @@ def serialize_resource(db: Session, r: CourseResource, with_content: bool = Fals
     return data
 
 
-def list_library(db: Session, course_id: str | None = None, keyword: str = "") -> list[dict]:
+def list_library(db: Session, course_id: str | None = None, keyword: str = "", category: str = "") -> list[dict]:
     rows = db.query(CourseResource).filter(CourseResource.status == "approved").order_by(CourseResource.created_at.desc()).all()
+    if category:
+        cat = normalize_category(category)
+        rows = [r for r in rows if (r.category or "textbook") == cat]
     if course_id:
         chapter_ids = {c.id for c in db.query(Chapter).filter(Chapter.course_id == course_id).all()}
         rows = [r for r in rows if r.chapter_id in chapter_ids]

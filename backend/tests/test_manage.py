@@ -45,9 +45,10 @@ def _make_pdf(text):
 
 def test_teacher_upload_records(client, headers):
     upload = client.post("/api/v1/resources", headers=headers["teacher"],
-                         data={"title": "上传记录测试资源", "chapterId": "ch_1", "content": "上传记录测试正文。"}).json()["data"]
+                         data={"title": "上传记录测试资源", "chapterId": "ch_1", "content": "上传记录测试正文。", "category": "exercise"}).json()["data"]
+    assert upload["category"] == "exercise" and upload["categoryText"] == "习题"
     mine = client.get("/api/v1/resources/mine", headers=headers["teacher"]).json()["data"]
-    assert any(r["id"] == upload["id"] for r in mine)
+    assert any(r["id"] == upload["id"] and r["category"] == "exercise" for r in mine)
     assert client.get("/api/v1/resources/mine", headers=headers["student"]).status_code == 403
 
 
