@@ -80,3 +80,15 @@ def history(
             ],
         })
     return ok(result)
+
+
+@router.delete("/history/{conversation_id}")
+def delete_history(conversation_id: str, db: Session = Depends(get_db),
+                   user: User = Depends(require_roles("student"))):
+    conv = db.get(AIConversation, conversation_id)
+    if not conv or conv.student_id != user.id:
+        raise AppError("会话不存在", 404)
+    db.query(ChatMessage).filter(ChatMessage.conversation_id == conversation_id).delete(synchronize_session=False)
+    db.delete(conv)
+    db.commit()
+    return ok({"conversationId": conversation_id}, "会话已删除")

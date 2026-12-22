@@ -147,3 +147,8 @@ def test_cannot_use_other_students_conversation(client, headers):
     # 原会话仍只有两条消息，没有被追加
     history = client.get("/api/v1/qa/history?courseId=CS101", headers=headers["student"]).json()["data"]
     assert len(history[0]["messages"]) == 2
+    assert client.delete(f"/api/v1/qa/history/{first['conversationId']}", headers=other).status_code == 404
+    deleted = client.delete(f"/api/v1/qa/history/{first['conversationId']}", headers=headers["student"])
+    assert deleted.status_code == 200
+    left = client.get("/api/v1/qa/history?courseId=CS101", headers=headers["student"]).json()["data"]
+    assert left == []

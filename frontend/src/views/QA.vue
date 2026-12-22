@@ -6,9 +6,12 @@
       <div class="history-list">
         <div v-if="!history.length" class="side-empty">还没有历史对话</div>
         <div v-for="c in history" :key="c.conversationId" class="history-item"
-             :class="{ active: c.conversationId === sessionId }" @click="openHistory(c)">
-          <div class="history-title">{{ c.title || '新对话' }}</div>
-          <div class="history-sub">{{ c.messages.length }} 条消息</div>
+             :class="{ active: c.conversationId === sessionId }">
+          <div class="history-info" @click="openHistory(c)">
+            <div class="history-title">{{ c.title || '新对话' }}</div>
+            <div class="history-sub">{{ c.messages.length }} 条消息</div>
+          </div>
+          <button class="history-del" title="删除对话" @click.stop="deleteHistory(c)">×</button>
         </div>
       </div>
     </aside>
@@ -158,6 +161,16 @@ function openHistory(c) {
   scrollBottom()
 }
 
+async function deleteHistory(c) {
+  if (!window.confirm(`确定删除历史对话“${c.title || '新对话'}”吗？`)) return
+  error.value = ''
+  try {
+    await http.delete(`/qa/history/${c.conversationId}`)
+    if (sessionId.value === c.conversationId) newChat()
+    await loadHistory()
+  } catch (e) { error.value = e.message }
+}
+
 async function feedback(i, score) {
   try {
     await http.post('/feedback', { targetType: 'qa', targetId: sessionId.value || 'qa', score, content: '' })
@@ -267,7 +280,10 @@ onMounted(async () => {
 .side-title { font-size: 12px; color: #64748b; padding: 0 4px 8px; letter-spacing: .5px; }
 .history-list { flex: 1; overflow-y: auto; }
 .side-empty { color: #94a3b8; font-size: 13px; padding: 8px 4px; }
-.history-item { padding: 10px 10px; border-radius: 9px; cursor: pointer; margin-bottom: 6px; border: 1px solid transparent; transition: background .15s; }
+.history-item { display: flex; align-items: center; gap: 4px; padding: 10px 8px 10px 10px; border-radius: 9px; margin-bottom: 6px; border: 1px solid transparent; transition: background .15s; }
+.history-info { flex: 1; min-width: 0; cursor: pointer; }
+.history-del { border: 0; background: transparent; color: #94a3b8; cursor: pointer; font-size: 17px; line-height: 1; padding: 2px 5px; border-radius: 4px; }
+.history-del:hover { color: #c0392b; background: #fdeaea; }
 .history-item:hover { background: #f4f8fc; }
 .history-item.active { background: #eaf3fb; border-color: #cfe1f2; }
 .history-title { font-size: 13px; color: #1f2937; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
