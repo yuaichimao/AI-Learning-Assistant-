@@ -158,7 +158,7 @@
               </div>
             </div>
             <div class="stage-kp-grid">
-              <div v-for="item in stageItems(stage.stageNo)" :key="item.knowledgePointId" class="plan-card">
+              <div v-for="item in stageItems(stage.stageNo)" :key="item.knowledgePointId" class="plan-card" :class="planStateClass(item)">
                 <div class="plan-card-head">
                   <span class="plan-order">{{ item.order }}</span>
                   <strong>{{ item.knowledgePointName }}</strong>
@@ -259,6 +259,13 @@ function masteryText(value) {
 
 function stateClass(k) {
   const m = masteryValue(k)
+  if (m >= 80) return 'mastered'
+  if (m >= 30) return 'review'
+  return ''
+}
+
+function planStateClass(item) {
+  const m = masteryMap.value[item.knowledgePointId] ?? item.mastery ?? 0
   if (m >= 80) return 'mastered'
   if (m >= 30) return 'review'
   return ''
@@ -533,7 +540,13 @@ onMounted(async () => {
 .stage-title-row strong { font-size: 15px; color: #1f4e79; }
 .stage-index { font-size: 12px; font-weight: bold; color: #fff; background: #1f4e79; border-radius: 10px; padding: 2px 9px; }
 .stage-kp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
-.plan-card { border: 1px solid #e4edf5; border-radius: 10px; padding: 11px 12px; background: #fff; display: flex; flex-direction: column; gap: 6px; }
+.plan-card { border: 1px solid #e4edf5; border-radius: 10px; padding: 11px 12px; background: #fff; display: flex; flex-direction: column; gap: 6px; transition: border-color .15s, background .15s; }
+.plan-card.review { border-color: #f0d7a0; background: #fffaf0; }
+.plan-card.review .plan-order { background: #d9a441; color: #fff; }
+.plan-card.review .plan-tags .tag { background: #fff3dc; color: #8a5a00; border-color: #f0d7a0; }
+.plan-card.mastered { border-color: #b7e1c4; background: #f2fbf5; }
+.plan-card.mastered .plan-order { background: #1e8449; color: #fff; }
+.plan-card.mastered .plan-tags .tag { background: #eaf7ee; color: #3b8b5b; border-color: #c9e5d3; }
 .plan-card-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .plan-card-head strong { font-size: 14px; }
 .plan-order { width: 22px; height: 22px; border-radius: 50%; background: #e8f1fb; color: #1f4e79; font-size: 11px; font-weight: bold; display: inline-flex; align-items: center; justify-content: center; }
