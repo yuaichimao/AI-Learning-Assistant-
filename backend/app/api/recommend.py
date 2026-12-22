@@ -34,6 +34,12 @@ def generate_teaching_html(kp_id: str, db: Session = Depends(get_db),
     return ok(recommend_service.generate_teaching_html(db, user, kp_id), "教学页面已生成")
 
 
+@router.post("/chapters/{chapter_id}/teaching-html")
+def generate_chapter_teaching_html(chapter_id: str, db: Session = Depends(get_db),
+                                   user: User = Depends(require_roles("student"))):
+    return ok(recommend_service.generate_chapter_teaching_html(db, user, chapter_id), "章节教学页面已生成")
+
+
 @router.get("/records")
 def learning_records(courseId: str | None = Query(default=None), db: Session = Depends(get_db),
                      user: User = Depends(require_roles("student"))):

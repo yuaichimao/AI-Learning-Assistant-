@@ -96,7 +96,7 @@
         <div class="agent-advice-title">路径推荐 Agent 建议</div>
         <p>{{ path.advice }}</p>
         <span v-if="path.agentMode === 'rule'" class="hint">当前未连接真实大模型，使用规则规划；在管理端配置 DeepSeek 后会由大模型生成排序和理由。</span>
-        <span class="hint">需要详细学习某个知识点时，可点击知识点卡片中的“Agent 生成教学 HTML”。</span>
+        <span class="hint">需要详细学习某一章时，可点击阶段标题旁的“Agent 生成本章教学 HTML”，一次生成覆盖本章全部知识点的章节教学页面。</span>
       </div>
 
       <div v-if="path && path.items && path.items.length" class="path-summary">
@@ -147,8 +147,11 @@
               </div>
               <div class="stage-head-right">
                 <span class="hint">{{ stage.totalSteps }} 个知识点 · 约 {{ stage.totalMinutes }} 分钟 · 建议 {{ stage.estimatedDays }} 天（每天约 60 分钟）</span>
-                <div v-if="stage.resources && stage.resources.length" class="stage-res-actions">
-                  <button v-for="res in stage.resources" :key="res.id" class="ghost small" @click="downloadChapterResource(res)">
+                <div class="stage-res-actions">
+                  <button class="ghost small" :disabled="teachingLoadingId === stage.chapterId" @click="generateTeaching(stage)">
+                    {{ teachingLoadingId === stage.chapterId ? 'Agent 生成中…' : 'Agent 生成本章教学 HTML' }}
+                  </button>
+                  <button v-for="res in (stage.resources || [])" :key="res.id" class="ghost small" @click="downloadChapterResource(res)">
                     下载章节资料{{ stage.resources.length > 1 ? '：' + res.title : '' }}
                   </button>
                 </div>
@@ -171,9 +174,6 @@
                 <div class="plan-foot">
                   <button class="ghost small" @click="cycleMasteryById(item.knowledgePointId)">
                     状态：{{ masteryText(masteryMap[item.knowledgePointId] ?? item.mastery ?? 0) }}
-                  </button>
-                  <button class="ghost small" :disabled="teachingLoadingId === item.knowledgePointId" @click="generateTeaching(item)">
-                    {{ teachingLoadingId === item.knowledgePointId ? 'Agent 生成中…' : 'Agent 生成教学 HTML' }}
                   </button>
                 </div>
               </div>
@@ -366,15 +366,19 @@ async function downloadChapterResource(res) {
   } catch (e) { error.value = e.message }
 }
 
-async function generateTeaching(item) {
+async function generateTeaching(stage) {
   error.value = ''
-  teachingLoadingId.value = item.knowledgePointId
+  if (!stage.chapterId) {
+    error.value = '当前阶段未关联章节'
+    return
+  }
+  teachingLoadingId.value = stage.chapterId
   try {
-    const data = await http.post(`/recommend/knowledge-points/${item.knowledgePointId}/teaching-html`)
+    const data = await http.post(`/recommend/chapters/${stage.chapterId}/teaching-html`)
     teachingHtml.value = data.html || ''
-    teachingTitle.value = data.title || item.knowledgePointName
-    teachingFilename.value = data.filename || `${item.knowledgePointName}-教学页面.html`
-    teachingMeta.value = data.mode === 'llm' ? '基于课程资料生成' : '课程模板生成' 
+    teachingTitle.value = data.title || stage.chapterTitle
+    teachingFilename.value = data.filename || `${stage.chapterTitle}-章节教学页面.html`
+    teachingMeta.value = data.mode === 'llm' ? '基于课程资料生成' : '课程模板生成'
   } catch (e) {
     error.value = e.message
   } finally {

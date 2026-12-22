@@ -74,6 +74,23 @@ def test_path_stages_and_estimated_days(client, headers):
     html = teaching.json()["data"]["html"]
     assert "<html" in html.lower() and "线性表" in html
     assert teaching.json()["data"]["filename"].endswith(".html")
+
+    # 章节级教学 HTML：一次覆盖本章全部知识点
+    from app.models import KnowledgePoint
+    db = SessionLocal()
+    try:
+        db.add(KnowledgePoint(id="kp_extra", course_id="CS101", name="链表操作", difficulty=2, order_no=1))
+        db.commit()
+    finally:
+        db.close()
+    chapter_teaching = client.post("/api/v1/recommend/chapters/ch_1/teaching-html", headers=headers["student"])
+    assert chapter_teaching.status_code == 200, chapter_teaching.text
+    chapter_data = chapter_teaching.json()["data"]
+    assert chapter_data["chapterId"] == "ch_1"
+    assert set(chapter_data["knowledgePointIds"]) == {"kp_1", "kp_extra"}
+    chapter_html = chapter_data["html"]
+    assert "章节教学讲解" in chapter_html and "线性表" in chapter_html and "链表操作" in chapter_html
+    assert chapter_data["filename"].endswith(".html")
     path_id = data["pathId"]
     removed = client.post(f"/api/v1/recommend/path/{path_id}/favorite", headers=headers["student"])
     assert removed.status_code in {404, 405}

@@ -904,3 +904,406 @@ def generate_teaching_html(db: Session, user: User, kp_id: str) -> dict:
             _TEACHING_CACHE.clear()
         _TEACHING_CACHE[cache_key] = result
     return result
+
+
+# ---------- 章节级教学 HTML：一次生成一章，覆盖本章全部知识点 ----------
+
+def _chapter_context(db: Session, chapter: Chapter) -> dict:
+    course = db.get(Course, chapter.course_id)
+    resources = db.query(CourseResource).filter(
+        CourseResource.chapter_id == chapter.id,
+        CourseResource.status == "approved",
+    ).order_by(CourseResource.created_at).all()
+    return {
+        "course": course,
+        "chapter": chapter,
+        "resources": resources,
+        "content": "\n".join((r.content or "") for r in resources)[:6000],
+    }
+
+
+def _chapter_points(db: Session, chapter: Chapter) -> list[KnowledgePoint]:
+    _, points, kp_chapter = _course_structure(db, chapter.course_id)
+    return sorted(
+        [p for p in points if kp_chapter.get(p.id) == chapter.id],
+        key=lambda p: (p.order_no or 1, p.id),
+    )
+
+
+def _fallback_chapter_teaching_data(chapter: Chapter, points: list[KnowledgePoint],
+                                   mastery: dict[str, int], ctx: dict) -> dict:
+    sections = []
+    for kp in points:
+        m = mastery.get(kp.id, 0)
+        fb = _fallback_teaching_data(kp, ctx, m)
+        sections.append({
+            "knowledgePointId": kp.id,
+            "name": kp.name,
+            "difficulty": kp.difficulty or 1,
+            "mastery": m,
+            "statusText": STATUS_TEXT[_mastery_state(m)],
+            "concepts": fb["concepts"],
+            "keyPoints": fb["keyPoints"],
+            "example": fb["example"],
+            "mistakes": fb["mistakes"],
+            "summary": fb["summary"],
+        })
+    objectives = [
+        f"理解本章「{chapter.title}」中 {len(points)} 个知识点的基本概念和相互联系。",
+        "能够结合课程资料说明各知识点的关键步骤、性质和应用场景。",
+        "能够完成本章基础练习并判断常见错误。",
+    ]
+    overview = [
+        {"title": s["name"], "content": s["summary"][:220]}
+        for s in sections[:8]
+    ]
+    quiz = []
+    for kp in points:
+        fb = _fallback_teaching_data(kp, ctx, mastery.get(kp.id, 0))
+        for q in fb.get("quiz", [])[:1]:
+            quiz.append(q)
+            if len(quiz) >= 4:
+                break
+        if len(quiz) >= 4:
+            break
+    summary = f"本章围绕「{chapter.title}」学习了 {', '.join(p.name for p in points[:8])} 等内容，需要把各知识点的概念、关键步骤和典型应用联系起来理解。"
+    return {
+        "objectives": objectives,
+        "overview": overview,
+        "knowledgePoints": sections,
+        "summary": summary,
+        "quiz": quiz or [{"question": "用本章知识框架复述各知识点的联系。", "answer": "结合课件整理概念、步骤和示例即可。"}],
+        "advice": "先按章节顺序理解各知识点的概念和关系，再结合示例与自测检查掌握情况；不熟练的知识点建议安排一次复习。",
+    }
+
+
+def _normalize_chapter_teaching_data(obj, chapter: Chapter, points: list[KnowledgePoint],
+                                      mastery: dict[str, int], fallback: dict) -> dict:
+    if not isinstance(obj, dict):
+        return fallback
+    data = {}
+    data["objectives"] = _as_str_list(obj.get("objectives"), 5) or fallback["objectives"]
+
+    overview = []
+    raw_overview = obj.get("overview")
+    if isinstance(raw_overview, list):
+        for item in raw_overview[:8]:
+            if isinstance(item, dict):
+                title = str(item.get("title") or "").strip() or "知识结构"
+                content = str(item.get("content") or item.get("text") or "").strip()
+            else:
+                title, content = "知识结构", str(item).strip()
+            if content:
+                overview.append({"title": title[:60], "content": content[:400]})
+    data["overview"] = overview or fallback["overview"]
+
+    raw_sections = obj.get("knowledgePoints") if isinstance(obj.get("knowledgePoints"), list) else []
+    used = set()
+    sections = []
+    for idx, kp in enumerate(points):
+        fb_sec = fallback["knowledgePoints"][idx]
+        match = None
+        for j, sec in enumerate(raw_sections):
+            if j in used or not isinstance(sec, dict):
+                continue
+            name = str(sec.get("name") or sec.get("title") or "").strip()
+            if name and name == kp.name:
+                match = j
+                break
+        if match is None:
+            for j, sec in enumerate(raw_sections):
+                if j in used or not isinstance(sec, dict):
+                    continue
+                name = str(sec.get("name") or sec.get("title") or "").strip()
+                if name and kp.name and (kp.name in name or name in kp.name):
+                    match = j
+                    break
+        if match is None and idx < len(raw_sections) and idx not in used and isinstance(raw_sections[idx], dict):
+            name = str(raw_sections[idx].get("name") or raw_sections[idx].get("title") or "").strip()
+            if not name:
+                match = idx
+
+        fb_full = {
+            "objectives": [],
+            "concepts": fb_sec["concepts"],
+            "keyPoints": fb_sec["keyPoints"],
+            "example": fb_sec["example"],
+            "mistakes": fb_sec["mistakes"],
+            "summary": fb_sec["summary"],
+            "quiz": [],
+            "advice": "",
+        }
+        if match is None:
+            sections.append(fb_sec)
+            continue
+        used.add(match)
+        norm = _normalize_teaching_data(raw_sections[match], fb_full)
+        sections.append({
+            **fb_sec,
+            "concepts": norm["concepts"],
+            "keyPoints": norm["keyPoints"],
+            "example": norm["example"],
+            "mistakes": norm["mistakes"],
+            "summary": norm["summary"],
+        })
+    data["knowledgePoints"] = sections
+
+    overview_for_norm = [{"title": c["title"], "content": c["content"]} for c in data["overview"][:4]]
+    norm_tail = _normalize_teaching_data(
+        {
+            "objectives": data["objectives"],
+            "concepts": overview_for_norm or [{"title": "章节概览", "content": chapter.title}],
+            "keyPoints": [],
+            "example": None,
+            "mistakes": [],
+            "summary": obj.get("summary"),
+            "quiz": obj.get("quiz"),
+            "advice": obj.get("advice"),
+        },
+        {
+            "objectives": data["objectives"],
+            "concepts": overview_for_norm or [{"title": "章节概览", "content": chapter.title}],
+            "keyPoints": [],
+            "example": {"title": "示例", "content": ""},
+            "mistakes": [],
+            "summary": fallback["summary"],
+            "quiz": fallback["quiz"],
+            "advice": fallback["advice"],
+        },
+    )
+    data["summary"] = norm_tail["summary"]
+    data["quiz"] = norm_tail["quiz"] or fallback["quiz"]
+    data["advice"] = norm_tail["advice"] or fallback["advice"]
+    return data
+
+
+def _llm_chapter_teaching_data(db: Session, chapter: Chapter, points: list[KnowledgePoint],
+                               mastery: dict[str, int], ctx: dict, fallback: dict) -> dict | None:
+    try:
+        from app.services import qa_service
+        provider = qa_service._resolve_provider(db)
+        if isinstance(provider, MockProvider):
+            return None
+        provider.timeout = min(float(getattr(provider, "timeout", 60) or 60), 60.0)
+        course = ctx["course"]
+        kp_text = "；".join(
+            f"{p.name}（难度{p.difficulty or 1}，当前{STATUS_TEXT[_mastery_state(mastery.get(p.id, 0))]}）"
+            for p in points
+        )
+        prompt = (
+            "你是课程教学讲解助手。请像老师讲课一样，为整章写一份教学讲解，先概述本章知识结构，"
+            "再按顺序讲解本章每个知识点，讲清概念、步骤或原理，必要时举例并指出易错点；不要输出资料清单、网址或 HTML。\n"
+            f"课程：{course.name if course else ''}\n章节：{chapter.title}\n本章知识点：{kp_text}\n"
+            "只输出 JSON，格式："
+            '{"objectives":["本章目标"],"overview":[{"title":"知识结构点","content":"60字以内"}],'
+            '"knowledgePoints":[{"name":"知识点名称","concepts":[{"title":"概念","content":"60字以内讲解"}],'
+            '"keyPoints":["重点"],"example":{"title":"示例","content":"例题与讲解"},'
+            '"mistakes":["常见错误"],"summary":"该点小结"}],'
+            '"summary":"本章小结","quiz":[{"question":"自测题","answer":"参考答案"}],"advice":"学习建议"}\n'
+            "要求：knowledgePoints 必须覆盖本章全部知识点，名称和顺序与给定列表一致；每个知识点概念 2 条、重点 2 条、示例 1 个、常见错误 1 条、小结 1 句；"
+            "本章目标 3 条、知识结构 3-5 条、自测题 2 道；内容只依据课程资料。\n"
+            f"课程资料节选：\n{ctx['content'][:1200]}"
+        )
+        raw = provider.generate(prompt, max_tokens=2400)
+        obj = _parse_agent_json(raw)
+        if not obj:
+            return None
+        return _normalize_chapter_teaching_data(obj, chapter, points, mastery, fallback)
+    except (ProviderError, AppError, Exception):
+        return None
+
+
+_CHAPTER_TEACHING_TEMPLATE = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>__CHAPTER__ - 章节教学讲解</title>
+<style>
+:root { --ink: #172033; --muted: #64748b; --line: #e2e8f0; --blue: #1f4e79; --blue-2: #2f6ea3; --green: #1e8449; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #eef3f9; color: var(--ink); font-family: "Microsoft YaHei", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.85; }
+.hero { background: linear-gradient(135deg, #163a5c 0%, #1f4e79 55%, #2d6d93 100%); color: #fff; padding: 34px 28px 46px; }
+.hero-inner, .container { max-width: 1000px; margin-left: auto; margin-right: auto; }
+.breadcrumb { font-size: 13px; color: #cfe0f0; }
+.hero h1 { margin: 10px 0 14px; font-size: 32px; line-height: 1.35; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.16); color: #f4f9ff; font-size: 12px; }
+.container { margin-top: -22px; margin-bottom: 38px; padding: 0 20px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 20px 24px; box-shadow: 0 8px 24px rgba(18, 48, 80, .07); margin-bottom: 16px; }
+.section-title { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: 20px; color: var(--blue); }
+.section-title span.no { width: 28px; height: 28px; border-radius: 9px; background: var(--blue); color: #fff; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+ul.clean { margin: 0; padding-left: 22px; }
+ul.clean li { margin: 7px 0; }
+ul.key-points { margin: 0; padding: 0; list-style: none; }
+ul.key-points li { position: relative; padding-left: 24px; margin: 9px 0; }
+ul.key-points li::before { content: "✓"; position: absolute; left: 0; top: 0; color: var(--green); font-weight: bold; }
+ul.mistakes { margin: 0; padding-left: 22px; color: #8a4b16; }
+ul.mistakes li { margin: 7px 0; }
+.concepts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.concept { border: 1px solid #dce8f3; background: #f9fcff; border-radius: 11px; padding: 14px 16px; }
+.concept h3 { margin: 0 0 7px; font-size: 16px; color: var(--blue); }
+.concept p { margin: 0; font-size: 14px; color: #475569; white-space: pre-wrap; }
+.example { border-left: 4px solid var(--blue-2); background: #f4f8fc; border-radius: 0 10px 10px 0; padding: 14px 16px; }
+.example h3 { margin: 0 0 6px; font-size: 15px; color: var(--blue); }
+.example p { margin: 0; white-space: pre-wrap; font-size: 14px; }
+.warn-box { background: #fff8ee; border: 1px solid #f0d7a0; border-radius: 10px; padding: 12px 16px; }
+.quiz { border: 1px solid #e3ebf3; border-radius: 9px; padding: 11px 14px; margin: 9px 0; background: #fff; }
+.quiz summary { cursor: pointer; font-weight: 600; color: #334155; outline: none; }
+.answer { margin-top: 8px; padding-top: 8px; border-top: 1px dashed #dbe5ef; color: #475569; font-size: 14px; }
+.advice-box { background: #f0f8f3; border: 1px solid #c9e5d3; border-radius: 10px; padding: 12px 16px; color: #27603f; }
+.section-label { margin: 22px 0 12px; font-size: 18px; font-weight: 700; color: var(--blue); }
+.kp-block { border-left: 4px solid var(--blue-2); }
+.kp-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.kp-no { width: 34px; height: 34px; border-radius: 10px; background: var(--blue); color: #fff; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.kp-head h2 { margin: 0; font-size: 22px; color: var(--blue); }
+.kp-meta { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.sub-title { margin: 16px 0 8px; font-size: 15px; font-weight: 700; color: #334155; }
+.kp-summary { margin-top: 14px; padding: 10px 14px; background: #f4f8fc; border-radius: 9px; font-size: 14px; color: #334155; }
+.footer { text-align: center; color: #8a98a8; font-size: 12px; margin: 10px 0 28px; }
+@media (max-width: 600px) { .hero { padding: 24px 18px 40px; } .hero h1 { font-size: 24px; } .card { padding: 16px; } }
+@media print { body { background: #fff; } .card { box-shadow: none; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero-inner">
+    <div class="breadcrumb">__COURSE__ · __CHAPTER__</div>
+    <h1>__CHAPTER__ · 章节教学讲解</h1>
+    <div class="chips">__CHIPS__</div>
+  </div>
+</header>
+<main class="container">
+  <section class="card">
+    <h2 class="section-title"><span class="no">1</span>本章学习目标</h2>
+    <ul class="clean">__OBJECTIVES__</ul>
+  </section>
+  <section class="card">
+    <h2 class="section-title"><span class="no">2</span>章节知识结构</h2>
+    <div class="concepts">__OVERVIEW__</div>
+  </section>
+  <div class="section-label">分知识点讲解</div>
+  __BLOCKS__
+  <section class="card">
+    <h2 class="section-title"><span class="no">3</span>本章小结</h2>
+    <p style="margin:0">__SUMMARY__</p>
+  </section>
+  <section class="card">
+    <h2 class="section-title"><span class="no">4</span>自测与思考</h2>
+    __QUIZ__
+  </section>
+  <section class="card">
+    <h2 class="section-title"><span class="no">5</span>学习建议</h2>
+    <div class="advice-box">__ADVICE__</div>
+  </section>
+  <div class="footer">本页面由路径推荐 Agent 根据本章课程资料自动生成的教学讲解，请结合课件原文核对。</div>
+</main>
+</body>
+</html>"""
+
+
+def _render_chapter_teaching_html(chapter: Chapter, ctx: dict, points: list[KnowledgePoint],
+                                  mastery: dict[str, int], data: dict) -> str:
+    course = ctx["course"]
+    course_name = html.escape(course.name if course else "")
+    chapter_title = html.escape(chapter.title or "")
+    objectives = "".join(f"<li>{html.escape(str(x))}</li>" for x in data.get("objectives", []))
+    overview = "".join(
+        f'<div class="concept"><h3>{html.escape(str(c.get("title", "知识结构")))}</h3>'
+        f'<p>{html.escape(str(c.get("content", "")))}</p></div>'
+        for c in data.get("overview", [])
+    )
+    blocks = []
+    for idx, sec in enumerate(data.get("knowledgePoints", []), start=1):
+        concepts = "".join(
+            f'<div class="concept"><h3>{html.escape(str(c.get("title", "核心概念")))}</h3>'
+            f'<p>{html.escape(str(c.get("content", "")))}</p></div>'
+            for c in sec.get("concepts", [])
+        )
+        key_points = "".join(f"<li>{html.escape(str(x))}</li>" for x in sec.get("keyPoints", []))
+        example = sec.get("example") or {}
+        mistakes = "".join(f"<li>{html.escape(str(x))}</li>" for x in sec.get("mistakes", []))
+        m = sec.get("mastery", 0)
+        status_text = sec.get("statusText") or STATUS_TEXT[_mastery_state(m)]
+        blocks.append(
+            f'''<section class="card kp-block" id="kp-{idx}">
+      <div class="kp-head">
+        <div class="kp-no">{idx}</div>
+        <div>
+          <h2>{html.escape(str(sec.get("name", "")))}</h2>
+          <div class="kp-meta">难度 {html.escape(str(sec.get("difficulty", 1)))} · 当前状态：{html.escape(str(status_text))}</div>
+        </div>
+      </div>
+      <div class="sub-title">核心概念</div>
+      <div class="concepts">{concepts}</div>
+      <div class="sub-title">重点难点</div>
+      <ul class="key-points">{key_points}</ul>
+      <div class="sub-title">示例讲解</div>
+      <div class="example"><h3>{html.escape(str(example.get("title", "示例")))}</h3><p>{html.escape(str(example.get("content", "")))}</p></div>
+      <div class="sub-title">常见错误</div>
+      <div class="warn-box"><ul class="mistakes">{mistakes or "<li>暂无常见错误提示</li>"}</ul></div>
+      <div class="kp-summary">{html.escape(str(sec.get("summary", "")))}</div>
+    </section>'''
+        )
+    summary = html.escape(str(data.get("summary", "")))
+    quiz_html = "".join(
+        f'<details class="quiz"><summary>{html.escape(str(q.get("question", "")))}</summary>'
+        f'<div class="answer">{html.escape(str(q.get("answer", "")) or "参考答案见课程资料")}</div></details>'
+        for q in data.get("quiz", [])
+    )
+    advice = html.escape(str(data.get("advice", "")))
+    chips = f'<span class="chip">共 {len(points)} 个知识点</span><span class="chip">章节教学讲解</span>'
+    return (_CHAPTER_TEACHING_TEMPLATE
+            .replace("__CHAPTER__", chapter_title)
+            .replace("__COURSE__", course_name)
+            .replace("__CHIPS__", chips)
+            .replace("__OBJECTIVES__", objectives)
+            .replace("__OVERVIEW__", overview)
+            .replace("__BLOCKS__", "".join(blocks))
+            .replace("__SUMMARY__", summary)
+            .replace("__QUIZ__", quiz_html or "<p>暂无自测题</p>")
+            .replace("__ADVICE__", advice))
+
+
+def generate_chapter_teaching_html(db: Session, user: User, chapter_id: str) -> dict:
+    chapter = db.get(Chapter, chapter_id)
+    if not chapter:
+        raise AppError("章节不存在", 404)
+    points = _chapter_points(db, chapter)
+    if not points:
+        raise AppError("本章节暂无知识点，无法生成教学页面", 404)
+    mastery = _mastery_map(db, user, [p.id for p in points])
+    try:
+        from app.core.bootstrap import current_ai_runtime
+        runtime = current_ai_runtime(db)
+        cache_key = (
+            "chapter", chapter.id,
+            tuple(mastery.get(p.id, 0) for p in points),
+            runtime.get("provider", "mock"), runtime.get("model", ""),
+        )
+        if cache_key in _TEACHING_CACHE:
+            return dict(_TEACHING_CACHE[cache_key])
+    except Exception:
+        cache_key = None
+    ctx = _chapter_context(db, chapter)
+    fallback = _fallback_chapter_teaching_data(chapter, points, mastery, ctx)
+    data = _llm_chapter_teaching_data(db, chapter, points, mastery, ctx, fallback)
+    mode = "llm" if data is not None else "template"
+    if data is None:
+        data = fallback
+    content = _render_chapter_teaching_html(chapter, ctx, points, mastery, data)
+    safe_title = re.sub(r'[\/:*?"<>|]', "_", chapter.title or "章节")
+    result = {
+        "chapterId": chapter.id,
+        "chapterTitle": chapter.title,
+        "knowledgePointIds": [p.id for p in points],
+        "title": chapter.title,
+        "filename": f"{safe_title}-章节教学页面.html",
+        "html": content,
+        "mode": mode,
+    }
+    if cache_key is not None:
+        if len(_TEACHING_CACHE) >= 64:
+            _TEACHING_CACHE.clear()
+        _TEACHING_CACHE[cache_key] = result
+    return result
