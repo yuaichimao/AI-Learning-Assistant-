@@ -12,6 +12,7 @@ const routes = [
   { path: '/login', component: Login, meta: { public: true } },
   { path: '/qa', component: QA, meta: { roles: ['student'] } },
   { path: '/recommend', component: Recommend, meta: { roles: ['student'] } },
+  { path: '/recommend/path', component: Recommend, meta: { roles: ['student'] } },
   { path: '/resources', component: Resources, meta: { roles: ['student', 'teacher'] } },
   { path: '/favorites', component: Favorites, meta: { roles: ['student'] } },
   { path: '/teacher', component: Teacher, meta: { roles: ['teacher'] } },

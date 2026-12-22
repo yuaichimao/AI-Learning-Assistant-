@@ -3,10 +3,11 @@
     <section class="card hero-card">
       <div class="hero-head">
         <div>
-          <h2>学习路径推荐</h2>
-          <p class="hint">先选择课程，再在下方学习画像中选择学习章节并维护知识点状态，路径推荐 Agent 会按所选章节、知识点状态和先修关系生成学习路径。</p>
+          <h2>{{ isPathPage ? '推荐学习路径' : '学习画像' }}</h2>
+          <p v-if="isPathPage" class="hint">查看路径推荐 Agent 生成的学习路线图、分阶段计划和学习建议；如需重新生成，请先到“学习画像”页面选择学习章节。</p>
+          <p v-else class="hint">先选择课程，再在下方学习画像中选择学习章节，路径推荐 Agent 会按所选章节、知识点掌握状态和先修关系生成学习路径。</p>
         </div>
-        <div class="progress-box">
+        <div v-if="!isPathPage" class="progress-box">
           <div class="progress-text">已熟练 <strong>{{ summary.mastered }}</strong> / {{ summary.total }} 个知识点</div>
           <div class="progress-bar"><div class="progress-fill" :style="{ width: progressPercent + '%' }"></div></div>
           <div class="state-counts">
@@ -24,12 +25,12 @@
             <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}</option>
           </select>
         </div>
-        <span class="hint toolbar-tip">选择课程后，在“学习画像”中勾选需要学习的章节；生成按钮位于学习画像最下方。</span>
+        <span class="hint toolbar-tip">{{ isPathPage ? '切换课程查看该课程最近生成的学习路径；未生成时会提示回到学习画像生成。' : '选择课程后，在“学习画像”中勾选需要学习的章节；生成按钮位于学习画像最下方。' }}</span>
       </div>
       <p class="msg">{{ error }}</p>
     </section>
 
-    <section class="card profile-card">
+    <section v-if="!isPathPage" class="card profile-card">
       <div class="section-head">
         <div>
           <h3>学习画像</h3>
@@ -85,7 +86,7 @@
       </div>
     </section>
 
-    <section class="card result-card">
+    <section v-if="isPathPage" class="card result-card">
       <div class="section-head">
         <div>
           <h3>推荐学习路径</h3>
@@ -115,7 +116,8 @@
       <div v-if="!path" class="empty-path">
         <div class="empty-badge">Agent</div>
         <strong>还没有生成学习路径</strong>
-        <span>在上方学习画像中勾选学习章节，再点击“让路径推荐 Agent 生成学习路径”，系统会按章节和知识点先修关系给出学习步骤与建议。</span>
+        <span>请先到“学习画像”页面选择学习章节，再点击“让路径推荐 Agent 生成学习路径”，生成后会自动跳转到本页。</span>
+        <button class="primary small" @click="router.push('/recommend')">去学习画像生成</button>
       </div>
 
       <template v-else>
@@ -269,8 +271,13 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import http from '../api/http'
+
+const route = useRoute()
+const router = useRouter()
+const isPathPage = computed(() => route.path.endsWith('/path'))
 
 const courses = ref([])
 const courseId = ref('')
@@ -375,6 +382,7 @@ async function loadProfile() {
 async function onCourseChange() {
   path.value = null
   error.value = ''
+  if (courseId.value) localStorage.setItem('pathCourseId', courseId.value)
   await loadProfile()
   selectedChapterIds.value = defaultChapters()
   try {
@@ -581,6 +589,8 @@ async function generate() {
       courseId: courseId.value,
       chapterIds: selectedChapterIds.value,
     })
+    localStorage.setItem('pathCourseId', courseId.value)
+    await router.push({ path: '/recommend/path', query: { courseId: courseId.value } })
   } catch (e) {
     error.value = e.message
   } finally {
@@ -588,17 +598,27 @@ async function generate() {
   }
 }
 
+watch(isPathPage, async (val) => {
+  if (!val || !courseId.value) return
+  try {
+    path.value = (await http.get('/recommend/path/latest', { params: { courseId: courseId.value } })) || null
+  } catch (e) { /* 无历史路径时忽略 */ }
+})
+
 onMounted(async () => {
   try {
     courses.value = await http.get('/courses')
-    if (courses.value.length) courseId.value = courses.value[0].id
+    const wanted = route.query.courseId || localStorage.getItem('pathCourseId') || ''
+    const matched = courses.value.find(c => c.id === wanted)
+    if (matched) courseId.value = matched.id
+    else if (courses.value.length) courseId.value = courses.value[0].id
     await onCourseChange()
   } catch (e) { error.value = e.message }
 })
 </script>
 
 <style scoped>
-.path-page { display: flex; flex-direction: column; gap: 16px; }
+.path-page { display: flex; flex-direction: column; gap: 12px; }
 .hero-card { padding: 20px 24px 16px; }
 .hero-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; flex-wrap: wrap; }
 .hero-head h2 { margin: 0 0 6px; }
@@ -616,32 +636,32 @@ onMounted(async () => {
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field-label { font-size: 12px; color: #64748b; }
 .field select { height: 40px; min-width: 200px; }
-.profile-card, .result-card { padding: 18px 24px 22px; }
+.profile-card, .result-card { padding: 14px 18px 16px; }
 .section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
 .section-head h3 { margin: 0 0 5px; font-size: 17px; }
 .head-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .head-tags { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.chapter-list { display: flex; flex-direction: column; gap: 12px; }
-.chapter-block { border: 1px solid #e6eef6; border-radius: 10px; padding: 12px 14px; background: #fcfdff; }
+.chapter-list { display: flex; flex-direction: column; gap: 8px; }
+.chapter-block { border: 1px solid #e6eef6; border-radius: 8px; padding: 8px 10px; background: #fcfdff; }
 .chapter-block.selected { border-color: #b9d4ea; background: #f8fcff; }
 .chapter-block.intro { background: #fafbfc; }
-.chapter-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.chapter-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 .chapter-head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .chapter-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .chapter-check input { padding: 0; margin: 0; }
-.chapter-check strong { font-size: 14px; color: #1f4e79; }
-.kp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
-.kp-card { display: flex; align-items: center; gap: 10px; border: 1px solid #e2ecf5; background: #fff; border-radius: 10px; padding: 11px 12px; transition: all .15s; }
+.chapter-check strong { font-size: 13px; color: #1f4e79; }
+.kp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 6px; }
+.kp-card { display: flex; align-items: center; gap: 7px; border: 1px solid #e2ecf5; background: #fff; border-radius: 8px; padding: 6px 8px; transition: all .15s; }
 .kp-card.mastered { border-color: #b7e1c4; background: #f2fbf5; }
-.kp-status { width: 26px; height: 26px; min-width: 26px; border-radius: 50%; background: #e8f1fb; color: #1f4e79; font-size: 12px; font-weight: bold; display: flex; align-items: center; justify-content: center; }
+.kp-status { width: 22px; height: 22px; min-width: 22px; border-radius: 50%; background: #e8f1fb; color: #1f4e79; font-size: 11px; font-weight: bold; display: flex; align-items: center; justify-content: center; }
 .kp-card.mastered .kp-status { background: #1e8449; color: #fff; }
-.kp-name { font-size: 14px; font-weight: 600; color: #1f2937; }
-.kp-meta { font-size: 12px; color: #8a98a8; margin-top: 3px; }
+.kp-name { font-size: 12.5px; font-weight: 600; color: #1f2937; line-height: 1.4; }
+.kp-meta { font-size: 11px; color: #8a98a8; margin-top: 1px; }
 .kp-card.mastered .kp-meta { color: #3b8b5b; }
 .kp-card.review { border-color: #f0d7a0; background: #fffaf0; }
 .kp-card.review .kp-status { background: #d9a441; color: #fff; }
 .kp-card.review .kp-meta { color: #a06b00; }
-.generate-bar { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-top: 16px; padding-top: 14px; border-top: 1px solid #eef2f6; flex-wrap: wrap; }
+.generate-bar { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #eef2f6; flex-wrap: wrap; }
 .generate-bar strong { font-size: 14px; color: #1f4e79; }
 .generate-bar .hint { margin-top: 3px; }
 .generate-btn { height: 40px; padding: 0 22px; }

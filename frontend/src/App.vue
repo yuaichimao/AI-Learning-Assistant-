@@ -7,7 +7,8 @@
       </div>
       <nav>
         <router-link v-if="role === 'student'" to="/qa">AI 问答</router-link>
-        <router-link v-if="role === 'student'" to="/recommend">学习路径</router-link>
+        <router-link v-if="role === 'student'" to="/recommend">学习画像</router-link>
+        <router-link v-if="role === 'student'" to="/recommend/path">推荐学习路径</router-link>
         <router-link v-if="role !== 'admin'" to="/resources">资料库</router-link>
         <router-link v-if="role === 'student'" to="/favorites">收藏夹</router-link>
         <router-link v-if="role === 'teacher'" to="/teacher">资料上传</router-link>
