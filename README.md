@@ -94,4 +94,4 @@ docker compose up -d --build
 
 前端地址 http://localhost:8080，后端健康检查 http://localhost:8000/health。
 
-> 说明：Docker Compose 配置已准备好，本地演示主要使用 SQLite 便携方式运行。
+> 正式版发布包内提供 `启动.bat`（脚本源码在 `deploy/windows/`），双击可检测并引导安装 Docker Desktop，自动执行 `docker compose up -d --build` 并打开页面。Docker Compose 配置已准备好，本地演示主要使用 SQLite 便携方式运行。
