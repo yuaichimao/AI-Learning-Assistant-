@@ -17,6 +17,13 @@ def test_ask_returns_answer_and_sources(client, headers):
     assert data["notice"] == ""
     assert data["conversationId"]
 
+    ds_suggestions = client.get("/api/v1/qa/suggestions?courseId=CS101", headers=headers["student"]).json()["data"]["suggestions"]
+    py_suggestions = client.get("/api/v1/qa/suggestions?courseId=CS102", headers=headers["student"]).json()["data"]["suggestions"]
+    assert len(ds_suggestions) == 4 and len(py_suggestions) == 4
+    assert any("线性表" in q or "栈与队列" in q or "树与二叉树" in q for q in ds_suggestions)
+    assert all("变量与数据类型" in q for q in py_suggestions)
+    assert ds_suggestions != py_suggestions
+
 
 def test_followup_reuses_conversation_and_history(client, headers, monkeypatch):
     from app.providers import MockProvider

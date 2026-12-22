@@ -104,7 +104,7 @@
 </template>
 
 <script setup>
-import { nextTick, onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref, watch } from 'vue'
 import http from '../api/http'
 
 const question = ref('')
@@ -117,7 +117,18 @@ const loading = ref(false)
 const error = ref('')
 const bodyRef = ref(null)
 const status = reactive({ resourceTotal: 0, indexedTotal: 0, provider: 'mock', llmReady: false, webSearchReady: false })
-const suggestions = ['栈和队列有什么区别？', '二叉树有哪些遍历方式？', '什么是多态性？', '死锁的必要条件是什么？']
+
+async function loadSuggestions() {
+  if (!courseId.value) { suggestions.value = []; return }
+  try {
+    const data = await http.get('/qa/suggestions', { params: { courseId: courseId.value } })
+    suggestions.value = data?.suggestions || []
+  } catch (e) {
+    suggestions.value = []
+  }
+}
+watch(courseId, (val) => { if (val) loadSuggestions() })
+const suggestions = ref([])
 
 function autoGrow(e) {
   const el = e.target
