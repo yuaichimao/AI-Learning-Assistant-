@@ -105,10 +105,10 @@
 
     <div class="card" style="margin-top:18px">
       <h3 style="margin-top:0">AI 配置</h3>
-      <p class="hint">保存后立即生效。留空 API Key 表示保留当前已配置的密钥。</p>
+      <p class="hint">点击“修改”后可编辑配置，保存后立即生效。留空 API Key 表示保留当前已配置的密钥。</p>
       <div class="row">
         <label class="field-label">Provider</label>
-        <select v-model="config.provider" style="width:200px">
+        <select v-model="config.provider" style="width:200px" :disabled="!editingConfig">
           <option value="mock">mock（本地模拟，无需地址和 Key）</option>
           <option value="deepseek">deepseek（真实模型）</option>
         </select>
@@ -116,29 +116,29 @@
       <template v-if="config.provider === 'deepseek'">
         <div class="row">
           <label class="field-label">模型名称</label>
-          <input v-model="config.model" placeholder="如 deepseek-flash" style="flex:1; min-width:160px" />
+          <input v-model="config.model" placeholder="如 deepseek-flash" style="flex:1; min-width:160px" :disabled="!editingConfig" />
         </div>
         <div class="row">
           <label class="field-label">API 地址</label>
-          <input v-model="config.baseUrl" placeholder="如 https://api.deepseek.com/v1" style="flex:1; min-width:240px" />
+          <input v-model="config.baseUrl" placeholder="如 https://api.deepseek.com/v1" style="flex:1; min-width:240px" :disabled="!editingConfig" />
         </div>
         <div class="row">
           <label class="field-label">API Key</label>
-          <input v-model="config.apiKey" type="password" :placeholder="keyPlaceholder" style="flex:1; min-width:240px" />
-          <label class="check"><input type="checkbox" v-model="config.enabled" /> 启用</label>
-          <label class="field-label">超时</label>
-          <input v-model.number="config.timeout" type="number" min="1" max="120" style="width:80px" /> 秒
+          <input v-model="config.apiKey" type="password" :placeholder="keyPlaceholder" style="flex:1; min-width:240px" :disabled="!editingConfig" />
+          <label class="check"><input type="checkbox" v-model="config.enabled" :disabled="!editingConfig" /> 启用</label>
         </div>
       </template>
       <p v-else class="hint">Mock 模式用于本地演示和测试，不需要填写模型地址和 API Key；切换到 deepseek 后再填写真实接口信息。</p>
       <div class="row">
-        <label class="check"><input type="checkbox" v-model="config.webSearchEnabled" /> 启用网络搜索（Tavily）</label>
+        <label class="check"><input type="checkbox" v-model="config.webSearchEnabled" :disabled="!editingConfig" /> 启用网络搜索（Tavily）</label>
         <label class="field-label">Tavily API Key</label>
-        <input v-model="config.tavilyApiKey" type="password" :placeholder="tavilyPlaceholder" style="flex:1; min-width:240px" />
+        <input v-model="config.tavilyApiKey" type="password" :placeholder="tavilyPlaceholder" style="flex:1; min-width:240px" :disabled="!editingConfig" />
       </div>
+      <p v-if="error" class="msg">{{ error }}</p>
       <div class="row">
-        <button class="primary" @click="saveConfig">保存配置</button>
-        <button class="ghost" @click="loadConfig">重新读取</button>
+        <button class="primary small" :disabled="editingConfig" @click="startEditConfig">修改</button>
+        <button class="primary small" :disabled="!editingConfig || configSaving" @click="saveConfig">{{ configSaving ? '保存中…' : '保存' }}</button>
+        <span v-if="configFeedback" class="config-feedback">{{ configFeedback }}</span>
         <span class="tag" :class="savedConfig.enabled && savedConfig.provider === 'deepseek' && savedConfig.hasApiKey ? 'green' : 'gray'">
           当前生效：{{ runtimeText }}
         </span>
@@ -212,6 +212,9 @@ const message = ref('')
 const logLoading = ref(false)
 const logRefreshedAt = ref('')
 const logFeedback = ref('')
+const editingConfig = ref(false)
+const configSaving = ref(false)
+const configFeedback = ref('')
 const statusText = { pending: '审批与处理中', approved: '已通过', rejected: '未通过' }
 function displayReason(text) { return (text || '').replace(/^AI 审批与处理：/, '') || '未填写具体理由' }
 const config = reactive({ provider: 'mock', model: 'deepseek-flash', baseUrl: '', apiKey: '', enabled: false, timeout: 90, webSearchEnabled: false, tavilyApiKey: '' })
@@ -377,6 +380,7 @@ function applyConfig(data) {
     webSearchEnabled: savedConfig.webSearchEnabled,
     tavilyApiKey: '',
   })
+  editingConfig.value = false
 }
 
 async function loadConfig() {
@@ -386,15 +390,36 @@ async function loadConfig() {
   } catch (e) { error.value = e.message }
 }
 
-async function saveConfig() {
+function startEditConfig() {
   error.value = ''
-  message.value = ''
+  configFeedback.value = ''
+  editingConfig.value = true
+}
+
+async function saveConfig() {
+  if (!editingConfig.value || configSaving.value) return
+  error.value = ''
+  configFeedback.value = ''
+  configSaving.value = true
   try {
-    const payload = { ...config, enabled: config.provider === 'deepseek' ? config.enabled : false }
+    const payload = {
+      provider: config.provider,
+      model: config.model,
+      baseUrl: config.baseUrl,
+      apiKey: config.apiKey,
+      enabled: config.provider === 'deepseek' ? config.enabled : false,
+      timeout: savedConfig.timeout || 90,
+      webSearchEnabled: config.webSearchEnabled,
+      tavilyApiKey: config.tavilyApiKey,
+    }
     const data = await http.put('/admin/ai-config', payload)
     applyConfig({ ...data, hasApiKey: data.hasApiKey || savedConfig.hasApiKey, hasTavilyKey: data.hasTavilyKey || savedConfig.hasTavilyKey })
-    message.value = 'AI 配置已保存并立即生效'
-  } catch (e) { error.value = e.message }
+    configFeedback.value = '保存成功，配置已立即生效'
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    configSaving.value = false
+  }
 }
 
 async function loadLogs(manual = false) {
@@ -466,6 +491,7 @@ onMounted(async () => {
 .field-label { font-size: 13px; color: #475569; white-space: nowrap; }
 .check { display: flex; align-items: center; gap: 5px; font-size: 14px; white-space: nowrap; }
 .check input { padding: 0; }
+.config-feedback { color: #1e8449; font-size: 12px; }
 .config-summary { margin-top: 10px; font-size: 13px; color: #64748b; background: #f7fafc; border-radius: 6px; padding: 8px 10px; }
 .log-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
 .log-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
