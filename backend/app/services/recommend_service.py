@@ -1,4 +1,5 @@
 import json
+import math
 import uuid
 from collections import defaultdict, deque
 
@@ -320,6 +321,40 @@ def _path_payload(db: Session, user, path: LearningPath, items: list[PathItem]) 
         total_minutes += view["estimatedMinutes"]
         out_items.append(view)
 
+    # 按章节组织成学习阶段，便于前端展示章节路线图和分阶段计划
+    stage_map = {}
+    stages = []
+    for item in out_items:
+        cid = item.get("chapterId") or ""
+        if cid not in stage_map:
+            stage = {
+                "stageNo": len(stages) + 1,
+                "chapterId": cid,
+                "chapterTitle": item.get("chapterName") or "未分章",
+                "type": "章节学习" if cid in selected_set else "先修补齐",
+                "totalSteps": 0,
+                "totalMinutes": 0,
+                "reviewSteps": 0,
+                "newSteps": 0,
+                "estimatedDays": 1,
+                "knowledgePointIds": [],
+            }
+            stages.append(stage)
+            stage_map[cid] = stage
+        stage = stage_map[cid]
+        stage["totalSteps"] += 1
+        stage["totalMinutes"] += item["estimatedMinutes"]
+        stage["knowledgePointIds"].append(item["knowledgePointId"])
+        if item["masteryStatus"] == "review":
+            stage["reviewSteps"] += 1
+        else:
+            stage["newSteps"] += 1
+        item["stageNo"] = stage["stageNo"]
+        item["stageType"] = stage["type"]
+    for stage in stages:
+        stage["estimatedDays"] = max(1, math.ceil(stage["totalMinutes"] / 60))
+    estimated_days = max(1, math.ceil(total_minutes / 60)) if out_items else 0
+
     advice = path.advice or (
         "路径推荐 Agent 已按所选章节和先修关系生成学习路径。" if out_items
         else "所选章节的知识点都已完成或达到熟练状态，暂无需要安排的步骤。"
@@ -337,11 +372,14 @@ def _path_payload(db: Session, user, path: LearningPath, items: list[PathItem]) 
         "summary": {
             "totalSteps": len(out_items),
             "estimatedMinutes": total_minutes,
+            "estimatedDays": estimated_days,
             "skippedMastered": skipped,
             "selectedChapters": len(selected_chapters),
+            "stageCount": len(stages),
             "reviewSteps": review_steps,
             "newSteps": new_steps,
         },
+        "stages": stages,
         "items": out_items,
     }
 

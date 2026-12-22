@@ -103,7 +103,7 @@
         <div class="summary-item"><strong>{{ path.summary ? path.summary.totalSteps : path.items.length }}</strong><span>学习步骤</span></div>
         <div class="summary-item"><strong>{{ path.summary ? path.summary.estimatedMinutes : 0 }} 分钟</strong><span>预计总时长</span></div>
         <div class="summary-item"><strong>{{ path.summary ? path.summary.reviewSteps : 0 }} / {{ path.summary ? path.summary.newSteps : 0 }}</strong><span>不熟练 / 未掌握</span></div>
-        <div class="summary-item"><strong>{{ path.summary ? path.summary.skippedMastered : 0 }}</strong><span>已跳过熟练</span></div>
+        <div class="summary-item"><strong>{{ path.summary ? path.summary.estimatedDays : 0 }} 天</strong><span>建议学习周期（每天约 60 分钟）</span></div>
       </div>
 
       <div v-if="!path" class="empty-path">
@@ -119,28 +119,54 @@
           <span>调整部分知识点状态或选择其他章节后，可以重新生成学习路径。</span>
         </div>
 
-        <div v-else class="timeline">
-          <div v-for="(item, idx) in path.items" :key="item.knowledgePointId" class="step">
-            <div class="step-rail">
-              <div class="step-dot">{{ item.order }}</div>
-              <div v-if="idx < path.items.length - 1" class="step-connector"></div>
+        <div v-else>
+          <div class="plan-title">章节学习路线图</div>
+          <div class="roadmap-wrap">
+            <template v-for="(stage, si) in (path.stages || [])" :key="stage.stageNo">
+              <div class="roadmap-card" :class="{ pre: stage.type === '先修补齐' }" @click="scrollToStage(stage.stageNo)">
+                <div class="roadmap-top">
+                  <span class="roadmap-no">{{ stage.stageNo }}</span>
+                  <span class="tag" :class="stage.type === '章节学习' ? 'green' : 'gray'">{{ stage.type }}</span>
+                </div>
+                <div class="roadmap-title">{{ stage.chapterTitle }}</div>
+                <div class="roadmap-meta">{{ stage.totalSteps }} 个知识点 · {{ stage.totalMinutes }} 分钟 · 约 {{ stage.estimatedDays }} 天</div>
+                <div class="roadmap-progress"><div :style="{ width: stageProgress(stage) + '%' }"></div></div>
+                <div class="roadmap-progress-text">已熟练 {{ stageMastered(stage) }} / {{ stage.totalSteps }}</div>
+              </div>
+              <div v-if="si < (path.stages || []).length - 1" class="roadmap-arrow">→</div>
+            </template>
+          </div>
+
+          <div class="plan-title" style="margin-top:18px">分阶段学习计划</div>
+          <div v-for="stage in (path.stages || [])" :key="stage.stageNo" :id="'stage-' + stage.stageNo" class="stage-panel">
+            <div class="stage-head">
+              <div class="stage-title-row">
+                <span class="stage-index">阶段 {{ stage.stageNo }}</span>
+                <strong>{{ stage.chapterTitle }}</strong>
+                <span class="tag" :class="stage.type === '章节学习' ? 'green' : 'gray'">{{ stage.type }}</span>
+              </div>
+              <span class="hint">{{ stage.totalSteps }} 个知识点 · 约 {{ stage.totalMinutes }} 分钟 · 建议 {{ stage.estimatedDays }} 天（每天约 60 分钟）</span>
             </div>
-            <div class="step-card">
-              <div class="step-main">
-                <div class="step-title-row">
-                  <span class="step-title">{{ item.knowledgePointName }}</span>
-                  <span v-if="item.chapterName" class="tag gray">{{ item.chapterName }}</span>
-                  <span class="tag gray">难度 {{ item.difficulty || 1 }}</span>
-                  <span class="tag gray">约 {{ item.estimatedMinutes || 30 }} 分钟</span>
+            <div class="stage-kp-grid">
+              <div v-for="item in stageItems(stage.stageNo)" :key="item.knowledgePointId" class="plan-card">
+                <div class="plan-card-head">
+                  <span class="plan-order">{{ item.order }}</span>
+                  <strong>{{ item.knowledgePointName }}</strong>
                   <span v-if="item.priority" class="tag" :class="item.priority === '章节学习' ? 'green' : ''">{{ item.priority }}</span>
                   <span v-if="item.masteryStatus === 'review'" class="tag">不熟练复习</span>
                 </div>
+                <div class="plan-tags">
+                  <span class="tag gray">难度 {{ item.difficulty || 1 }}</span>
+                  <span class="tag gray">约 {{ item.estimatedMinutes || 30 }} 分钟</span>
+                </div>
                 <div class="step-reason">{{ item.reason }}</div>
                 <div v-if="item.resources && item.resources.length" class="step-res">资料：{{ item.resources.join('、') }}</div>
+                <div class="plan-foot">
+                  <button class="ghost small" @click="cycleMasteryById(item.knowledgePointId)">
+                    状态：{{ masteryText(masteryMap[item.knowledgePointId] ?? item.mastery ?? 0) }}
+                  </button>
+                </div>
               </div>
-              <button class="ghost small" @click="cycleMasteryById(item.knowledgePointId)">
-                {{ masteryText(masteryMap[item.knowledgePointId] ?? item.mastery ?? 0) }}
-              </button>
             </div>
           </div>
         </div>
@@ -278,6 +304,25 @@ function clearChapters() {
   selectedChapterIds.value = []
 }
 
+function stageItems(stageNo) {
+  return (path.value?.items || []).filter(item => item.stageNo === stageNo)
+}
+
+function stageMastered(stage) {
+  const ids = stage.knowledgePointIds || []
+  return ids.filter(id => (masteryMap.value[id] ?? 0) >= 80).length
+}
+
+function stageProgress(stage) {
+  const total = (stage.knowledgePointIds || []).length
+  return total ? Math.round(stageMastered(stage) / total * 100) : 0
+}
+
+function scrollToStage(stageNo) {
+  const el = document.getElementById('stage-' + stageNo)
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
 async function cycleMastery(k) {
   const current = masteryValue(k)
   const mastery = current >= 80 ? 0 : (current >= 30 ? 90 : 50)
@@ -390,6 +435,31 @@ onMounted(async () => {
 .empty-path strong { color: #334155; font-size: 15px; }
 .empty-path span { font-size: 13px; max-width: 540px; line-height: 1.7; }
 .empty-mini { font-size: 13px; color: #94a3b8; padding: 6px 2px; }
+.plan-title { font-size: 14px; font-weight: bold; color: #1f4e79; margin: 6px 0 10px; }
+.roadmap-wrap { display: flex; align-items: stretch; gap: 8px; overflow-x: auto; padding: 4px 2px 10px; }
+.roadmap-card { min-width: 220px; max-width: 250px; flex: 1; border: 1px solid #d6e5f2; border-radius: 12px; padding: 12px 14px; background: #f8fcff; cursor: pointer; transition: all .15s; }
+.roadmap-card:hover { border-color: #8fb5d5; box-shadow: 0 3px 10px rgba(31,78,121,.1); }
+.roadmap-card.pre { background: #fffaf0; border-color: #f0d7a0; }
+.roadmap-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.roadmap-no { width: 26px; height: 26px; border-radius: 50%; background: #1f4e79; color: #fff; font-size: 12px; font-weight: bold; display: flex; align-items: center; justify-content: center; }
+.roadmap-title { font-size: 14px; font-weight: bold; color: #1f2937; line-height: 1.5; min-height: 42px; }
+.roadmap-meta { font-size: 11px; color: #7b8a9b; margin: 6px 0; }
+.roadmap-progress { height: 6px; background: #e6eef6; border-radius: 99px; overflow: hidden; }
+.roadmap-progress > div { height: 100%; background: linear-gradient(90deg, #2f6ea3, #49a078); transition: width .2s; }
+.roadmap-progress-text { font-size: 11px; color: #8a98a8; margin-top: 4px; }
+.roadmap-arrow { align-self: center; color: #9db2c6; font-size: 22px; font-weight: bold; flex-shrink: 0; }
+.stage-panel { border: 1px solid #e5edf5; border-radius: 12px; padding: 14px; margin-bottom: 12px; background: #fcfdff; scroll-margin-top: 80px; }
+.stage-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.stage-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.stage-title-row strong { font-size: 15px; color: #1f4e79; }
+.stage-index { font-size: 12px; font-weight: bold; color: #fff; background: #1f4e79; border-radius: 10px; padding: 2px 9px; }
+.stage-kp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.plan-card { border: 1px solid #e4edf5; border-radius: 10px; padding: 11px 12px; background: #fff; display: flex; flex-direction: column; gap: 6px; }
+.plan-card-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.plan-card-head strong { font-size: 14px; }
+.plan-order { width: 22px; height: 22px; border-radius: 50%; background: #e8f1fb; color: #1f4e79; font-size: 11px; font-weight: bold; display: inline-flex; align-items: center; justify-content: center; }
+.plan-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.plan-foot { margin-top: auto; padding-top: 4px; }
 .timeline { display: flex; flex-direction: column; gap: 12px; }
 .step { display: flex; gap: 12px; }
 .step-rail { display: flex; flex-direction: column; align-items: center; width: 30px; flex-shrink: 0; }

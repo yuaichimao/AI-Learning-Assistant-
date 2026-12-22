@@ -12,7 +12,7 @@
         "difficulty": 1
       },
       {
-        "name": "冯·诺依曼体制与存储程序",
+        "name": "冯·诺依曼体制与存储程序控制",
         "difficulty": 2
       },
       {
@@ -20,7 +20,7 @@
         "difficulty": 2
       },
       {
-        "name": "哈佛结构与改进型哈佛结构",
+        "name": "计算机硬件系统组织",
         "difficulty": 2
       },
       {
@@ -42,7 +42,7 @@
         "difficulty": 3
       },
       {
-        "name": "非数值数据编码表示",
+        "name": "非数值数据与十进制数表示",
         "difficulty": 2
       },
       {
@@ -52,16 +52,38 @@
     ],
     "ch_co101_04": [
       {
+        "name": "指令格式与地址码结构",
+        "difficulty": 2
+      },
+      {
+        "name": "指令类型与扩展操作码",
+        "difficulty": 2
+      },
+      {
+        "name": "基本数据寻址方式",
+        "difficulty": 3
+      },
+      {
+        "name": "堆栈与堆栈操作",
+        "difficulty": 2
+      },
+      {
+        "name": "RISC技术与指令系统发展",
+        "difficulty": 2
+      }
+    ],
+    "ch_co101_05": [
+      {
         "name": "门电路与寄存器基础",
-        "difficulty": 1
+        "difficulty": 2
       },
       {
         "name": "加法器与先行进位原理",
         "difficulty": 3
       },
       {
-        "name": "定点加减与移位运算",
-        "difficulty": 2
+        "name": "定点加减与移位舍入运算",
+        "difficulty": 3
       },
       {
         "name": "定点乘除法运算方法",
@@ -72,40 +94,40 @@
         "difficulty": 3
       }
     ],
-    "ch_co101_05": [
+    "ch_co101_06": [
       {
-        "name": "存储器分类与层次结构",
-        "difficulty": 1
-      },
-      {
-        "name": "主存储器组织与容量扩展",
+        "name": "存储器分类与存储层次结构",
         "difficulty": 2
       },
       {
-        "name": "半导体RAM与ROM原理",
+        "name": "主存储器组织与技术指标",
         "difficulty": 2
       },
       {
-        "name": "高速缓冲存储器Cache",
+        "name": "半导体RAM与ROM存储原理",
         "difficulty": 3
       },
       {
-        "name": "虚拟存储器",
+        "name": "主存容量扩展与CPU连接",
+        "difficulty": 3
+      },
+      {
+        "name": "Cache与虚拟存储器",
         "difficulty": 3
       }
     ],
-    "ch_co101_06": [
+    "ch_co101_07": [
       {
         "name": "CPU功能与组成",
-        "difficulty": 1
+        "difficulty": 2
       },
       {
         "name": "时序控制方式与时序系统",
-        "difficulty": 2
+        "difficulty": 3
       },
       {
         "name": "指令微操作序列分解",
-        "difficulty": 2
+        "difficulty": 3
       },
       {
         "name": "微程序控制原理",
@@ -116,26 +138,26 @@
         "difficulty": 3
       }
     ],
-    "ch_co101_07": [
+    "ch_co101_08": [
       {
-        "name": "外部设备与I/O接口功能",
-        "difficulty": 1
-      },
-      {
-        "name": "端口寻址与编址方式",
+        "name": "外部设备概述与I/O接口功能",
         "difficulty": 2
       },
       {
-        "name": "程序查询与中断方式",
+        "name": "外设识别与端口编址方式",
         "difficulty": 2
       },
       {
-        "name": "DMA方式与通道控制",
+        "name": "程序查询方式及其接口",
+        "difficulty": 2
+      },
+      {
+        "name": "中断系统与程序中断方式",
         "difficulty": 3
       },
       {
-        "name": "总线技术",
-        "difficulty": 2
+        "name": "DMA方式与通道控制方式",
+        "difficulty": 3
       }
     ]
   },
