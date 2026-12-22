@@ -84,6 +84,27 @@ def test_teacher_upload_records(client, headers):
     assert final["scope"] == "final" and final["scopeText"] == "期末"
     assert final["category"] == "exercise"
     assert all(x["courseId"] == "CS101" and x["status"] == "pending" for x in payload["items"])
+
+    # 不属于现有课程/章节的文件，由审批与处理 Agent 自动新建课程、章节和知识点
+    new_course_upload = client.post(
+        "/api/v1/resources", headers=headers["teacher"],
+        files=[
+            ("files", ("人工智能导论 第1章 概述.txt", "人工智能的基本概念、发展历史和应用领域。".encode("utf-8"), "text/plain")),
+            ("files", ("人工智能导论 第2章 机器学习.txt", "机器学习是人工智能的重要分支，包括监督学习和无监督学习。".encode("utf-8"), "text/plain")),
+        ],
+    )
+    assert new_course_upload.status_code == 200, new_course_upload.text
+    new_items = new_course_upload.json()["data"]["items"]
+    assert len(new_items) == 2
+    assert new_items[0]["courseName"] == "人工智能导论"
+    assert new_items[0]["courseId"] == new_items[1]["courseId"]
+    assert "第1章" in new_items[0]["chapterTitle"] and "第2章" in new_items[1]["chapterTitle"]
+    assert new_items[0]["scope"] == "chapter" and new_items[0]["status"] == "pending"
+    new_course_id = new_items[0]["courseId"]
+    assert any(c["id"] == new_course_id and c["name"] == "人工智能导论"
+               for c in client.get("/api/v1/courses", headers=headers["student"]).json()["data"])
+    new_kps = client.get(f"/api/v1/courses/{new_course_id}/knowledge-points", headers=headers["student"]).json()["data"]
+    assert len(new_kps) >= 2
     approve_whole = client.post("/api/v1/admin/audit", headers=headers["admin"], json={
         "targetType": "resource", "targetId": whole_book["id"], "result": "approved", "remark": "整本课本通过",
     })

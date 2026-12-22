@@ -8,7 +8,7 @@
     </div>
 
     <h3>上传课程资源</h3>
-    <p class="hint">一次可选择或拖拽多个文件；所属课程、资料范围（按章节/期中/期末/全课程整本）、课件/课本/习题分类和关联知识点由审批与处理 Agent 根据文件名和内容自动判断。</p>
+    <p class="hint">一次可选择或拖拽多个文件；所属课程、章节、资料范围（按章节/期中/期末/全课程整本）、课件/课本/习题分类和关联知识点由审批与处理 Agent 自动判断，若属于新课程或新章节会自动创建。</p>
     <input ref="fileInput" type="file" class="file-input" accept=".pdf,.ppt,.pptx,.docx,.txt,.md" multiple @change="onFile" />
     <div class="upload-area" :class="{ dragging: dragOver, 'has-file': files.length > 0 }"
          @click="openFilePicker" @dragover.prevent="onDragOver" @dragleave.prevent="onDragLeave" @drop.prevent="onDrop">
@@ -29,22 +29,6 @@
       <button class="primary" :disabled="uploading" @click="upload">{{ uploading ? '审批与处理 Agent 处理中…' : '上传（提交审批与处理）' }}</button>
     </div>
 
-    <div class="row" style="margin-top:18px; margin-bottom:0">
-      <button class="ghost small" @click="showNewCourse = !showNewCourse">{{ showNewCourse ? '取消' : '新增课程' }}</button>
-      <button class="ghost small" @click="showNewChapter = !showNewChapter">{{ showNewChapter ? '取消' : '新增章节' }}</button>
-    </div>
-    <div v-if="showNewCourse" class="row">
-      <input v-model="newCourseName" placeholder="课程名称" style="flex:1; min-width:200px" />
-      <input v-model="newCourseDesc" placeholder="课程简介（可选）" style="flex:2; min-width:220px" />
-      <button class="primary small" @click="createCourse">保存课程</button>
-    </div>
-    <div v-if="showNewChapter" class="row">
-      <select v-model="courseId" style="width:180px" @change="onCourseChange">
-        <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}</option>
-      </select>
-      <input v-model="newChapterTitle" placeholder="章节标题" style="flex:1; min-width:200px" />
-      <button class="primary small" @click="createChapter">保存章节</button>
-    </div>
     <p class="msg">{{ error }}</p>
     <p v-if="message" style="color:#1e8449;">{{ message }}</p>
 
@@ -104,9 +88,6 @@
 import { computed, onMounted, ref } from 'vue'
 import http from '../api/http'
 
-const courses = ref([])
-const courseId = ref('')
-const chapters = ref([])
 const files = ref([])
 const fileInput = ref(null)
 const dragOver = ref(false)
@@ -117,11 +98,6 @@ const stats = ref(null)
 const mine = ref([])
 const overview = ref({ courses: [], students: [] })
 const overviewCourseId = ref('')
-const showNewCourse = ref(false)
-const newCourseName = ref('')
-const newCourseDesc = ref('')
-const showNewChapter = ref(false)
-const newChapterTitle = ref('')
 const statusText = { pending: '审批与处理中', approved: '已通过', rejected: '未通过' }
 function displayReason(text) { return (text || '').replace(/^AI 审批与处理：/, '') || '未填写具体理由' }
 const overviewRows = computed(() => {
@@ -183,59 +159,6 @@ function formatSize(size) {
   return `${(size / 1024 / 1024).toFixed(1)} MB`
 }
 
-async function onCourseChange() {
-  if (!courseId.value) return
-  try {
-    chapters.value = (await http.get(`/courses/${courseId.value}/chapters`)) || []
-  } catch (e) { error.value = e.message }
-}
-
-async function createCourse() {
-  error.value = ''
-  message.value = ''
-  if (!newCourseName.value.trim()) {
-    error.value = '请输入课程名称'
-    return
-  }
-  try {
-    const c = await http.post('/courses', {
-      name: newCourseName.value.trim(),
-      description: newCourseDesc.value.trim(),
-    })
-    courses.value = await http.get('/courses')
-    courseId.value = c.id
-    newCourseName.value = ''
-    newCourseDesc.value = ''
-    showNewCourse.value = false
-    message.value = `已新增课程：${c.name}`
-    await onCourseChange()
-  } catch (e) { error.value = e.message }
-}
-
-async function createChapter() {
-  error.value = ''
-  message.value = ''
-  if (!courseId.value) {
-    error.value = '请先选择课程'
-    return
-  }
-  if (!newChapterTitle.value.trim()) {
-    error.value = '请输入章节标题'
-    return
-  }
-  try {
-    const ch = await http.post(`/courses/${courseId.value}/chapters`, {
-      courseId: courseId.value,
-      title: newChapterTitle.value.trim(),
-      orderNo: chapters.value.length + 1,
-    })
-    chapters.value = await http.get(`/courses/${courseId.value}/chapters`)
-    newChapterTitle.value = ''
-    showNewChapter.value = false
-    message.value = `已新增章节：${ch.title}`
-  } catch (e) { error.value = e.message }
-}
-
 async function loadMine() {
   try {
     mine.value = await http.get('/resources/mine')
@@ -262,7 +185,7 @@ async function upload() {
   try {
     const data = await http.post('/resources', form)
     const items = data?.items || (data ? [data] : [])
-    message.value = `已提交 ${items.length} 个文件，审批与处理 Agent 已自动判断课程、章节、资料分类和知识点，等待审批与处理`
+    message.value = `已提交 ${items.length} 个文件，审批与处理 Agent 已自动判断课程、章节、资料分类和知识点（必要时已自动新建课程/章节），等待审批与处理`
     files.value = []
     if (fileInput.value) fileInput.value.value = ''
     await loadMine()
@@ -270,13 +193,8 @@ async function upload() {
 }
 
 onMounted(async () => {
-  try {
-    courses.value = await http.get('/courses')
-    if (courses.value.length) courseId.value = courses.value[0].id
-    await onCourseChange()
-    await loadMine()
-    await loadStudentOverview()
-  } catch (e) { error.value = e.message }
+  await loadMine()
+  await loadStudentOverview()
 })
 </script>
 
