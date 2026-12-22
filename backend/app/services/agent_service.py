@@ -469,7 +469,7 @@ class AgentService:
                 )
 
         all_resources = self.db.query(CourseResource).filter(CourseResource.status == "approved").all()
-        course_resources = [r for r in all_resources if r.chapter and r.chapter.course_id == course.id]
+        course_resources = [r for r in all_resources if ((r.chapter.course_id if r.chapter else "") or r.course_id or "") == course.id]
         resource_map = {r.id: r for r in all_resources}
 
         queries = [question]
@@ -492,7 +492,7 @@ class AgentService:
         mentioned_ids = {c.id for c in mentioned}
         if mentioned_ids:
             mentioned_resources = [
-                r for r in all_resources if r.chapter and r.chapter.course_id in mentioned_ids
+                r for r in all_resources if ((r.chapter.course_id if r.chapter else "") or r.course_id or "") in mentioned_ids
             ]
             chunks = self._search_multi("", queries, mentioned_resources, top_k=8)
             if chunks:
@@ -516,8 +516,8 @@ class AgentService:
                 other_chunks = []
                 for c in all_chunks:
                     r = resource_map.get(c.resource_id)
-                    ch = r.chapter if r else None
-                    if ch and ch.course_id != course.id:
+                    rid_course = ((r.chapter.course_id if r.chapter else "") or r.course_id or "") if r else ""
+                    if rid_course and rid_course != course.id:
                         other_chunks.append(c)
                 if other_chunks:
                     chunks = other_chunks
@@ -525,8 +525,8 @@ class AgentService:
                     names = []
                     for c in chunks:
                         r = resource_map.get(c.resource_id)
-                        ch = r.chapter if r else None
-                        co = self.db.get(Course, ch.course_id) if ch else None
+                        rid_course = ((r.chapter.course_id if r.chapter else "") or r.course_id or "") if r else ""
+                        co = self.db.get(Course, rid_course) if rid_course else None
                         if co and co.name not in names:
                             names.append(co.name)
                     kb_desc = "、".join(f"《{n}》" for n in names) + "知识库"
@@ -541,8 +541,8 @@ class AgentService:
                     names = []
                     for c in chunks:
                         r = resource_map.get(c.resource_id)
-                        ch = r.chapter if r else None
-                        co = self.db.get(Course, ch.course_id) if ch else None
+                        rid_course = ((r.chapter.course_id if r.chapter else "") or r.course_id or "") if r else ""
+                        co = self.db.get(Course, rid_course) if rid_course else None
                         if co and co.name not in names:
                             names.append(co.name)
                     kb_desc = "、".join(f"《{n}》" for n in names) + "知识库"

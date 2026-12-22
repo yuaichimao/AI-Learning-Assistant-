@@ -66,9 +66,10 @@ def seed_demo(db: Session) -> None:
         ("r_5", "ch_5", "查找与排序课件", "顺序查找逐个比较关键字，折半查找要求表有序。冒泡排序、插入排序和选择排序时间复杂度为O(n^2)，快速排序平均时间复杂度为O(nlogn)，归并排序稳定但需要额外空间。"),
         ("r_6", "ch_6", "Python基础讲义", "Python 使用缩进表示代码块，变量不需要提前声明类型，常用数据类型包括整数、浮点数、字符串、列表、字典和集合。"),
     ]
+    chapter_course = {ch.id: ch.course_id for ch in chapters}
     for rid, chid, title, content in resources:
         db.add(CourseResource(
-            id=rid, chapter_id=chid, teacher_id="u_teacher", title=title,
+            id=rid, chapter_id=chid, course_id=chapter_course.get(chid, ""), teacher_id="u_teacher", title=title,
             file_type="md", file_size=len(content.encode("utf-8")), content=content,
             status="approved", index_status="indexed", kb_version=1,
         ))

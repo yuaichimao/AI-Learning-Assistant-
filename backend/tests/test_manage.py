@@ -56,18 +56,31 @@ def test_teacher_upload_records(client, headers):
         "/api/v1/resources", headers=headers["teacher"],
         files=[
             ("files", ("线性表练习.txt", "线性表练习题：顺序表支持随机访问，链表插入删除方便。".encode("utf-8"), "text/plain")),
-            ("files", ("栈与队列教材.txt", "栈是后进先出的线性表，队列是先进先出的线性表。".encode("utf-8"), "text/plain")),
+            ("files", ("栈与队列课本.txt", "栈是后进先出的线性表，队列是先进先出的线性表。".encode("utf-8"), "text/plain")),
+            ("files", ("数据结构整本课本.txt", "数据结构整本课本：第1章线性表，第2章栈与队列，第3章树与二叉树。".encode("utf-8"), "text/plain")),
         ],
     )
     assert multi.status_code == 200, multi.text
     payload = multi.json()["data"]
-    assert payload["count"] == 2
+    assert payload["count"] == 3
     by_title = {x["title"]: x for x in payload["items"]}
     assert by_title["线性表练习"]["chapterId"] == "ch_1"
     assert by_title["线性表练习"]["category"] == "exercise"
-    assert by_title["栈与队列教材"]["chapterId"] == "ch_2"
-    assert by_title["栈与队列教材"]["category"] == "textbook"
+    assert by_title["栈与队列课本"]["chapterId"] == "ch_2"
+    assert by_title["栈与队列课本"]["category"] == "textbook"
+    assert by_title["栈与队列课本"]["categoryText"] == "课本"
+    whole_book = by_title["数据结构整本课本"]
+    assert whole_book["courseId"] == "CS101" and whole_book["chapterId"] == ""
+    assert whole_book["scope"] == "course" and whole_book["scopeText"] == "不按章节"
+    assert whole_book["category"] == "textbook" and whole_book["categoryText"] == "课本"
     assert all(x["courseId"] == "CS101" and x["status"] == "pending" for x in payload["items"])
+    approve_whole = client.post("/api/v1/admin/audit", headers=headers["admin"], json={
+        "targetType": "resource", "targetId": whole_book["id"], "result": "approved", "remark": "整本课本通过",
+    })
+    assert approve_whole.status_code == 200, approve_whole.text
+    lib = client.get("/api/v1/resources/library?courseId=CS101", headers=headers["student"]).json()["data"]
+    whole_row = next(x for x in lib if x["id"] == whole_book["id"])
+    assert whole_row["scope"] == "course" and whole_row["chapterTitle"] == "全课程（不按章节）"
 
 
 def test_user_status_management(client, headers):

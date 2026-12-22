@@ -5,6 +5,7 @@ import re
 import uuid
 
 import httpx
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
@@ -42,23 +43,26 @@ def _tavily_search(db: Session, query: str) -> tuple[list[dict], str]:
 
 def _material_context(db: Session, chapter: Chapter) -> tuple[str, list[CourseResource]]:
     resources = db.query(CourseResource).filter(
-        CourseResource.chapter_id == chapter.id,
+        or_(
+            CourseResource.chapter_id == chapter.id,
+            and_(CourseResource.chapter_id.is_(None), CourseResource.course_id == chapter.course_id),
+        ),
         CourseResource.status == "approved",
     ).order_by(CourseResource.created_at).all()
     parts = []
-    for cat, label in (("textbook", "教材/课件"), ("exercise", "习题")):
+    for cat, label in (("courseware", "课件"), ("textbook", "课本"), ("exercise", "习题")):
         cat_parts = []
         used = 0
         for r in resources:
-            if (r.category or "textbook") != cat:
+            if (r.category or "courseware") != cat:
                 continue
             content = re.sub(r"\s+", " ", r.content or "").strip()
             if not content:
                 continue
-            budget = 1400 - used
+            budget = 1100 - used
             if budget <= 0:
                 break
-            snippet = content[:min(budget, 1000)]
+            snippet = content[:min(budget, 900)]
             cat_parts.append("【" + label + "：" + r.title + "】" + "\n" + snippet)
             used += len(snippet)
         if cat_parts:
@@ -110,7 +114,7 @@ def _fallback_questions(chapter: Chapter, points, material: str) -> list[dict]:
         ],
         "answer": "B",
         "referenceAnswer": f"B. {correct_text[:120]}",
-        "explanation": "应依据本章教材、课件或习题资料理解该知识点。",
+        "explanation": "应依据本章课件、课本或习题资料理解该知识点。",
     }
     fill_question = f"本章课程资料中，需要重点掌握的知识点之一是「________」。"
     if snippet1 and p1.name in snippet1:
@@ -303,9 +307,9 @@ def generate_chapter_test(db: Session, user: User, chapter_id: str) -> dict:
                 "你是课程测试出题助手。请根据本章课程资料和知识点，出一份本章测试。\n"
                 "出题要求：\n"
                 "1. 题目范围严格限定在本章知识点和课程资料内，不得出其他章节或超纲内容；\n"
-                "2. 优先参考课件（PPT）、教材和已有习题中的概念、例题与高频考点；联网检索只用于辅助判断高频考点；\n"
+                "2. 优先参考课件（PPT）、课本和已有习题中的概念、例题与高频考点；联网检索只用于辅助判断高频考点；\n"
                 "3. 题型包含选择题、填空题和简答题，根据本章资料实际数量安排，共 5-7 题：选择题 2-3 题（4 个选项，只有一个正确答案），填空题 2 题，简答题 1-2 题；\n"
-                "4. 覆盖面尽量广，优先覆盖本章不同知识点和教材/习题中出现的重点；\n"
+                "4. 覆盖面尽量广，优先覆盖本章不同知识点和课本/习题中出现的重点；\n"
                 "5. 每题必须给出参考答案和简要解析，简答题给出评分要点；\n"
                 "6. 每题必须包含 knowledgePointId，且必须从本章知识点列表中选择对应知识点 ID，不得编造。\n"
                 f"课程：{course_obj.name if course_obj else ''}\n章节：{chapter.title}\n本章知识点：{kp_text}\n"
@@ -556,7 +560,7 @@ body { margin: 0; background: #eef3f9; color: #172033; font-family: "Microsoft Y
   </section>
   __MASTERY__
   __ITEMS__
-  <div class="footer">本报告由学习与路径推荐 Agent 结合参考答案、课程资料和智能模型评阅生成，请结合教材与课件核对订正。</div>
+  <div class="footer">本报告由学习与路径推荐 Agent 结合参考答案、课程资料和智能模型评阅生成，请结合课本与课件核对订正。</div>
 </main>
 </body>
 </html>"""

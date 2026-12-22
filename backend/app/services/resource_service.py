@@ -18,7 +18,7 @@ from app.models import (
 from app.services import qa_service
 from app.services.document_processor import ALLOWED_EXT, process_file
 
-RESOURCE_CATEGORIES = {"courseware": "课件", "textbook": "教材", "exercise": "习题"}
+RESOURCE_CATEGORIES = {"courseware": "课件", "textbook": "课本", "exercise": "习题"}
 
 
 def normalize_category(value: str | None, *, strict: bool = True) -> str:
@@ -31,7 +31,7 @@ def normalize_category(value: str | None, *, strict: bool = True) -> str:
     raw = aliases.get(raw, raw)
     if raw not in RESOURCE_CATEGORIES:
         if strict:
-            raise AppError("资料分类仅支持课件（courseware）、教材（textbook）或习题（exercise）", 400)
+            raise AppError("资料分类仅支持课件（courseware）、课本（textbook）或习题（exercise）", 400)
         return ""
     return raw
 
@@ -44,19 +44,27 @@ def create_resource(
     db: Session,
     teacher: User,
     title: str,
-    chapter_id: str,
+    chapter_id: str | None,
     file_name: str | None,
     file_bytes: bytes | None,
     content: str,
     knowledge_point_ids: list[str],
     category: str = "courseware",
+    course_id: str | None = None,
 ) -> CourseResource:
     if not title.strip():
         raise AppError("资源标题不能为空", 400)
     category = normalize_category(category)
-    chapter = db.get(Chapter, chapter_id)
-    if not chapter:
+    chapter = db.get(Chapter, chapter_id) if chapter_id else None
+    if chapter_id and not chapter:
         raise AppError("章节不存在", 404)
+    if chapter:
+        course_id = chapter.course_id
+    else:
+        course = db.get(Course, course_id) if course_id else None
+        if not course:
+            raise AppError("课程不存在", 404)
+        course_id = course.id
 
     settings = get_settings()
     ext = (file_name.rsplit(".", 1)[-1].lower() if file_name and "." in file_name else "txt")
@@ -77,7 +85,7 @@ def create_resource(
     kp_ids = list(dict.fromkeys(knowledge_point_ids))
     for kp_id in kp_ids:
         kp = db.get(KnowledgePoint, kp_id)
-        if not kp or kp.course_id != chapter.course_id:
+        if not kp or kp.course_id != course_id:
             raise AppError("知识点不存在或不属于当前课程", 400)
 
     os.makedirs(settings.upload_dir, exist_ok=True)
@@ -89,7 +97,8 @@ def create_resource(
 
     resource = CourseResource(
         id=f"r_{uuid.uuid4().hex[:10]}",
-        chapter_id=chapter_id,
+        chapter_id=chapter.id if chapter else None,
+        course_id=course_id,
         teacher_id=teacher.id,
         title=title.strip(),
         category=category,
@@ -171,8 +180,9 @@ def delete_resource(db: Session, resource_id: str) -> dict:
 
 
 def serialize_resource(db: Session, r: CourseResource, with_content: bool = False) -> dict:
-    chapter = db.get(Chapter, r.chapter_id)
-    course = db.get(Course, chapter.course_id) if chapter else None
+    chapter = db.get(Chapter, r.chapter_id) if r.chapter_id else None
+    course_id = r.course_id or (chapter.course_id if chapter else "")
+    course = db.get(Course, course_id) if course_id else None
     latest_audit = db.query(AuditRecord).filter(
         AuditRecord.target_type == "resource",
         AuditRecord.target_id == r.id,
@@ -184,8 +194,10 @@ def serialize_resource(db: Session, r: CourseResource, with_content: bool = Fals
         "categoryText": category_text(r.category),
         "courseId": course.id if course else "",
         "courseName": course.name if course else "",
-        "chapterId": r.chapter_id,
-        "chapterTitle": chapter.title if chapter else "",
+        "chapterId": r.chapter_id or "",
+        "chapterTitle": chapter.title if chapter else "全课程（不按章节）",
+        "scope": "chapter" if r.chapter_id else "course",
+        "scopeText": "按章节" if r.chapter_id else "不按章节",
         "fileType": r.file_type,
         "fileSize": r.file_size,
         "status": r.status,
@@ -204,14 +216,20 @@ def serialize_resource(db: Session, r: CourseResource, with_content: bool = Fals
     return data
 
 
+def resource_course_id(db: Session, r: CourseResource) -> str:
+    if r.course_id:
+        return r.course_id
+    chapter = db.get(Chapter, r.chapter_id) if r.chapter_id else None
+    return chapter.course_id if chapter else ""
+
+
 def list_library(db: Session, course_id: str | None = None, keyword: str = "", category: str = "") -> list[dict]:
     rows = db.query(CourseResource).filter(CourseResource.status == "approved").order_by(CourseResource.created_at.desc()).all()
     if category:
         cat = normalize_category(category)
-        rows = [r for r in rows if (r.category or "textbook") == cat]
+        rows = [r for r in rows if (r.category or "courseware") == cat]
     if course_id:
-        chapter_ids = {c.id for c in db.query(Chapter).filter(Chapter.course_id == course_id).all()}
-        rows = [r for r in rows if r.chapter_id in chapter_ids]
+        rows = [r for r in rows if resource_course_id(db, r) == course_id]
     kw = (keyword or "").strip().lower()
     if kw:
         rows = [r for r in rows if kw in r.title.lower() or kw in (r.content or "").lower()]

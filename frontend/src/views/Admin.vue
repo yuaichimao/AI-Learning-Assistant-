@@ -59,6 +59,16 @@
               <span class="arrow">进入 →</span>
             </div>
           </div>
+          <div class="chapter-row" @click="openCourseLevel">
+            <div>
+              <strong>全课程资料（不按章节）</strong>
+              <span class="hint" style="margin-left:8px">共 {{ courseLevelList.length }} 份资料</span>
+            </div>
+            <div>
+              <span v-if="courseLevelPending" class="tag red">审批与处理中 {{ courseLevelPending }}</span>
+              <span class="arrow">进入 →</span>
+            </div>
+          </div>
           <div v-if="!chapters.length" class="hint">该课程暂无章节</div>
         </div>
       </template>
@@ -74,7 +84,7 @@
         <div v-for="r in chapterResources(selectedChapter.id)" :key="r.id" class="item">
           <div class="res-line">
             <strong>{{ r.title }}</strong>
-            <span class="tag">{{ r.categoryText || ({ courseware: '课件', textbook: '教材', exercise: '习题' }[r.category] || '课件') }}</span>
+            <span class="tag">{{ r.categoryText || ({ courseware: '课件', textbook: '课本', exercise: '习题' }[r.category] || '课件') }}</span>
             <span :class="['tag', r.status === 'approved' ? 'green' : r.status === 'rejected' ? 'red' : 'gray']">{{ statusText[r.status] || r.status }}</span>
             <span class="hint">{{ r.fileType.toUpperCase() }} · 知识库版本 v{{ r.kbVersion }}</span>
           </div>
@@ -211,7 +221,17 @@ const courseCards = computed(() => courses.value.map(c => {
 const chaptersByCourse = ref({})
 
 function chapterResources(chapterId) {
+  if (chapterId === '__course__') {
+    return resources.value.filter(r => r.courseId === selectedCourse.value?.id && !r.chapterId)
+  }
   return resources.value.filter(r => r.chapterId === chapterId)
+}
+const courseLevelList = computed(() =>
+  selectedCourse.value ? resources.value.filter(r => r.courseId === selectedCourse.value.id && !r.chapterId) : []
+)
+const courseLevelPending = computed(() => courseLevelList.value.filter(r => r.status === 'pending').length)
+function openCourseLevel() {
+  selectedChapter.value = { id: '__course__', title: '全课程资料（不按章节）' }
 }
 function chapterPending(chapterId) {
   return chapterResources(chapterId).filter(r => r.status === 'pending').length

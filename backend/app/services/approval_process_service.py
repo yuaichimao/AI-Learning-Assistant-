@@ -37,10 +37,8 @@ def _linked_knowledge_points(db: Session, resource_id: str) -> list[KnowledgePoi
 
 def _hierarchy_issue(chapter: Chapter | None, course: Course | None,
                      kps: list[KnowledgePoint]) -> str:
-    if not chapter:
-        return "资源未关联有效章节"
     if not course:
-        return "章节未关联有效课程"
+        return "资源未关联有效课程"
     for kp in kps:
         if kp.course_id != course.id:
             return f"关联知识点「{kp.name}」不属于课程《{course.name}》"
@@ -52,29 +50,37 @@ def _normalize_text(text: str) -> str:
 
 
 def _duplicate_reason(db: Session, resource: CourseResource) -> str:
-    others = db.query(CourseResource).filter(
-        CourseResource.chapter_id == resource.chapter_id,
+    query = db.query(CourseResource).filter(
         CourseResource.id != resource.id,
         CourseResource.status.in_(["pending", "approved"]),
-    ).all()
+    )
+    if resource.chapter_id:
+        others = query.filter(CourseResource.chapter_id == resource.chapter_id).all()
+        scope_text = "本章节"
+    else:
+        others = query.filter(
+            CourseResource.chapter_id.is_(None),
+            CourseResource.course_id == (resource.course_id or ""),
+        ).all()
+        scope_text = "本课程通用资料中"
     my_title = _normalize_text(resource.title)
     my_content = _normalize_text(resource.content)
     for other in others:
         other_title = _normalize_text(other.title)
         if my_title and my_title == other_title:
-            return f"本章节已存在同名资料「{other.title}」"
+            return f"{scope_text}已存在同名资料「{other.title}」"
         other_content = _normalize_text(other.content)
         if my_content and other_content:
             if my_content == other_content:
-                return f"本章节已存在内容重复的资料「{other.title}」"
+                return f"{scope_text}已存在内容重复的资料「{other.title}」"
             if len(my_content) >= 80 and (my_content in other_content or other_content in my_content):
-                return f"本章节已存在高度相似的资料「{other.title}」"
+                return f"{scope_text}已存在高度相似的资料「{other.title}」"
     return ""
 
 
-def _relevance_reason(course: Course, chapter: Chapter, kps: list[KnowledgePoint],
+def _relevance_reason(course: Course, chapter: Chapter | None, kps: list[KnowledgePoint],
                       existing: list[CourseResource], title: str, content: str) -> str:
-    context_parts = [course.name or "", chapter.title or ""]
+    context_parts = [course.name or "", chapter.title if chapter else "全课程"]
     context_parts += [k.name for k in kps]
     for r in existing[:5]:
         context_parts.append(r.title or "")
@@ -129,7 +135,7 @@ def _parse_llm_result(text: str) -> tuple[str, str] | None:
     return None
 
 
-def _web_search_review(db: Session, course: Course, chapter: Chapter,
+def _web_search_review(db: Session, course: Course, chapter: Chapter | None,
                        resource: CourseResource, kps: list[KnowledgePoint]) -> tuple[list[dict], str]:
     from app.core.bootstrap import current_web_search_runtime
 
@@ -138,7 +144,7 @@ def _web_search_review(db: Session, course: Course, chapter: Chapter,
         return [], "not_configured"
     query = " ".join([
         course.name or "",
-        chapter.title or "",
+        chapter.title if chapter else "全课程",
         resource.title or "",
         " ".join(k.name for k in kps[:3]),
         "教学资料",
@@ -220,16 +226,25 @@ def ai_review_resource(db: Session, admin: User, resource_id: str) -> dict:
     db.commit()
     db.refresh(resource)
 
-    chapter = db.get(Chapter, resource.chapter_id)
-    course = db.get(Course, chapter.course_id) if chapter else None
-    if not chapter or not course:
-        raise AppError("资源未关联有效章节或课程，无法审批", 400)
+    chapter = db.get(Chapter, resource.chapter_id) if resource.chapter_id else None
+    course_id = resource.course_id or (chapter.course_id if chapter else "")
+    course = db.get(Course, course_id) if course_id else None
+    if not course:
+        raise AppError("资源未关联有效课程，无法审批", 400)
     kps = _linked_knowledge_points(db, resource.id)
-    existing = db.query(CourseResource).filter(
-        CourseResource.chapter_id == chapter.id,
+    existing_query = db.query(CourseResource).filter(
         CourseResource.id != resource.id,
         CourseResource.status.in_(["pending", "approved"]),
-    ).order_by(CourseResource.created_at.desc()).all()
+    )
+    if resource.chapter_id:
+        existing_query = existing_query.filter(CourseResource.chapter_id == resource.chapter_id)
+    else:
+        existing_query = existing_query.filter(
+            CourseResource.chapter_id.is_(None),
+            CourseResource.course_id == (resource.course_id or ""),
+        )
+    existing = existing_query.order_by(CourseResource.created_at.desc()).all()
+    chapter_label = chapter.title if chapter else "全课程（不按章节）"
 
     hierarchy_reason = _hierarchy_issue(chapter, course, kps)
     duplicate_reason = _duplicate_reason(db, resource)
@@ -269,9 +284,9 @@ def ai_review_resource(db: Session, admin: User, resource_id: str) -> dict:
                 "5. 正文需要是清晰可读的课程资料，若明显乱码、无法阅读或与课程无关应驳回；\n"
                 "6. 网络资料只作为辅助线索，不能代替课程资料判断。\n"
                 "请只输出 JSON，格式：{\"decision\":\"approved\" 或 \"rejected\",\"reason\":\"简要中文理由\"}\n"
-                f"课程：{course.name}\n章节：{chapter.title}\n"
-                f"资料标题：{title}\n资料分类：{category_label}（课件、教材或习题）\n关联知识点：{kp_text}\n"
-                f"本章节已有资料：\n{existing_text}\n{web_text}"
+                f"课程：{course.name}\n章节：{chapter_label}\n"
+                f"资料标题：{title}\n资料分类：{category_label}（课件、课本或习题）\n关联知识点：{kp_text}\n"
+                f"同范围已有资料：\n{existing_text}\n{web_text}"
                 f"待审批与处理资料正文：\n{content[:MAX_REVIEW_CHARS]}"
             )
             raw = provider.generate(prompt, max_tokens=500)

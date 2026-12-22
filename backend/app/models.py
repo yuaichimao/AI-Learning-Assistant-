@@ -83,7 +83,8 @@ class KnowledgePoint(Base):
 class CourseResource(Base):
     __tablename__ = "course_resource"
     id = Column(String(32), primary_key=True)
-    chapter_id = Column(String(32), ForeignKey("chapter.id"), nullable=False, index=True)
+    chapter_id = Column(String(32), ForeignKey("chapter.id"), nullable=True, index=True)
+    course_id = Column(String(32), ForeignKey("course.id"), nullable=True, default="", index=True)
     teacher_id = Column(String(32), ForeignKey("user.id"), nullable=False)
     title = Column(String(128), nullable=False)
     category = Column(String(16), default="courseware", server_default="courseware")

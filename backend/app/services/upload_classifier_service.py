@@ -41,7 +41,8 @@ def _catalog(db: Session):
 def _rule_assign(item: dict, courses, chapters, kps, kp_chapter, resources) -> dict:
     filename = item.get("filename") or ""
     stem = re.sub(r"\.[^.]+$", "", filename)
-    text = f"{stem}\n{(item.get('content') or '')[:5000]}"
+    content = item.get("content") or ""
+    text = stem + "\n" + content[:5000]
     lowered = text.lower()
     tokens = _tokens(text)
     chapter_kps = defaultdict(list)
@@ -49,8 +50,10 @@ def _rule_assign(item: dict, courses, chapters, kps, kp_chapter, resources) -> d
         chapter_kps[kp_chapter.get(kp.id, "")].append(kp)
     chapter_res = defaultdict(list)
     for res in resources:
-        chapter_res[res.chapter_id].append(res)
+        if res.chapter_id:
+            chapter_res[res.chapter_id].append(res)
     best_ch, best_score = None, 0.0
+    chapter_scores = {}
     for ch in chapters:
         score = 0.0
         title = (ch.title or "").lower()
@@ -67,14 +70,53 @@ def _rule_assign(item: dict, courses, chapters, kps, kp_chapter, resources) -> d
             if rt and rt in lowered:
                 score += 6
             score += len(tokens & _tokens(rt)) * 0.8
+        chapter_scores[ch.id] = score
         if score > best_score:
             best_ch, best_score = ch, score
+
+    # 课程级匹配（整本课本/跨章节资料使用）
+    course_scores = {}
+    for c in courses:
+        cscore = 0.0
+        name = (c.name or "").lower()
+        if name and name in lowered:
+            cscore += 20
+        cscore += len(tokens & _tokens(name)) * 2
+        cscore += len(tokens & _tokens(c.description or "")) * 0.3
+        course_scores[c.id] = cscore
+    for ch in chapters:
+        if ch.course_id in course_scores:
+            course_scores[ch.course_id] += chapter_scores.get(ch.id, 0) * 0.4
+    best_course = max(courses, key=lambda c: course_scores.get(c.id, 0))
+    category = _category_from_text(text)
+    stem_lower = stem.lower()
+    explicit_whole = ("整本", "全书", "完整版", "教材全")
+    chapter_named_in_stem = any(
+        ((ch.title or "").lower() in lowered) or
+        any(kp.name and kp.name.lower() in stem_lower for kp in chapter_kps.get(ch.id, []))
+        for ch in chapters
+    )
+    whole_book = any(k in stem_lower for k in explicit_whole) or (
+        any(k in stem_lower for k in ("课本", "教科书")) and not chapter_named_in_stem
+    )
+    if not whole_book and best_ch is not None:
+        best_course = next((c for c in courses if c.id == best_ch.course_id), best_course)
+
+    if whole_book:
+        course = best_course
+        matched = [kp.id for kp in kps if kp.course_id == course.id and kp.name and kp.name.lower() in lowered][:3]
+        return {
+            "courseId": course.id,
+            "chapterId": "",
+            "category": category,
+            "knowledgePointIds": matched,
+            "title": stem[:120] or "未命名资料",
+            "scope": "course",
+        }
+
     if not best_ch:
-        best_ch = chapters[0]
-    matched = []
-    for kp in chapter_kps.get(best_ch.id, []):
-        if kp.name and kp.name.lower() in lowered:
-            matched.append(kp.id)
+        best_ch = next((ch for ch in chapters if ch.course_id == best_course.id), chapters[0])
+    matched = [kp.id for kp in chapter_kps.get(best_ch.id, []) if kp.name and kp.name.lower() in lowered]
     if not matched:
         ranked = sorted(
             chapter_kps.get(best_ch.id, []),
@@ -83,12 +125,13 @@ def _rule_assign(item: dict, courses, chapters, kps, kp_chapter, resources) -> d
         )
         matched = [kp.id for kp in ranked if len(tokens & _tokens(kp.name or "")) > 0][:1]
     return {
+        "courseId": best_ch.course_id,
         "chapterId": best_ch.id,
-        "category": _category_from_text(text),
+        "category": category,
         "knowledgePointIds": matched[:3],
         "title": stem[:120] or "未命名资料",
+        "scope": "chapter",
     }
-
 
 def _llm_assign(db: Session, items: list[dict], courses, chapters, kps) -> dict[int, dict]:
     provider = qa_service._resolve_provider(db)
@@ -106,12 +149,12 @@ def _llm_assign(db: Session, items: list[dict], courses, chapters, kps) -> dict[
         "你是审批与处理 Agent。请根据教师上传文件的文件名和正文，判断每个文件所属课程、章节、资料分类，并匹配本章知识点。\n"
         "要求：\n"
         "1. 只能从下面给出的课程、章节、知识点列表中选择 ID，不得编造；\n"
-        "2. 资料分类只能是 courseware（课件/PPT）、textbook（教材）或 exercise（习题）；\n"
-        "3. 每个文件必须给出 chapterId，knowledgePointIds 必须属于该章节所属课程，最多 3 个；\n"
+        "2. 资料分类只能是 courseware（课件/PPT）、textbook（课本）或 exercise（习题）；资料是否按章节由你判断；\n"
+        "3. 每个文件必须给出 courseId；能明确对应某一章节时填写属于该课程的 chapterId，整本课本、跨章节或无法对应单一章节的资料 chapterId 填 \"\"（不按章节）；knowledgePointIds 必须属于该课程，最多 3 个；\n"
         "4. title 使用简洁的中文资料标题；无法判断时使用文件名。\n"
         f"课程：\n{course_text}\n章节：\n{chapter_text}\n知识点：\n{kp_text}\n"
         + "\n\n".join(file_text) + "\n"
-        '只输出 JSON：{"items":[{"index":0,"chapterId":"章节ID","category":"exercise",'
+        '只输出 JSON：{"items":[{"index":0,"courseId":"课程ID","chapterId":"章节ID或空字符串","category":"exercise",'
         '"knowledgePointIds":["知识点ID"],"title":"资料标题"}]}'
     )
     try:
@@ -153,26 +196,39 @@ def classify_and_create_uploads(db: Session, teacher: User, files: list[dict]):
     chapter_map = {ch.id: ch for ch in chapters}
     kp_map = {kp.id: kp for kp in kps}
     created = []
+    course_map = {c.id: c for c in courses}
     for idx, item in enumerate(items):
         rule = _rule_assign(item, courses, chapters, kps, kp_chapter, resources)
         row = llm_rows.get(idx) or {}
-        chapter = chapter_map.get(str(row.get("chapterId") or ""))
-        if not chapter:
-            chapter = chapter_map.get(rule["chapterId"]) or chapters[0]
+        rule_course = course_map.get(rule["courseId"]) or courses[0]
+        course = course_map.get(str(row.get("courseId") or "")) or rule_course
+        rule_chapter = chapter_map.get(rule["chapterId"]) if rule["chapterId"] else None
+        chapter = None
+        if row:
+            raw_ch = str(row.get("chapterId") or "").strip()
+            if raw_ch:
+                ch = chapter_map.get(raw_ch)
+                if ch and ch.course_id == course.id:
+                    chapter = ch
+                elif rule_chapter and rule_chapter.course_id == course.id:
+                    chapter = rule_chapter
+            # LLM 明确返回空 chapterId 时按“不按章节”处理
+        elif rule_chapter and rule_chapter.course_id == course.id:
+            chapter = rule_chapter
         try:
             category = resource_service.normalize_category(row.get("category") or rule["category"])
         except AppError:
             category = rule["category"]
         kp_ids = [
             str(x) for x in (row.get("knowledgePointIds") or [])
-            if str(x) in kp_map and kp_map[str(x)].course_id == chapter.course_id
+            if str(x) in kp_map and kp_map[str(x)].course_id == course.id
         ]
         if not kp_ids:
-            kp_ids = [x for x in rule["knowledgePointIds"] if kp_map.get(x) and kp_map[x].course_id == chapter.course_id]
+            kp_ids = [x for x in rule["knowledgePointIds"] if kp_map.get(x) and kp_map[x].course_id == course.id]
         title = str(row.get("title") or "").strip()[:120] or rule["title"]
         resource = resource_service.create_resource(
-            db, teacher, title, chapter.id,
-            item["filename"], item["data"], "", kp_ids[:3], category,
+            db, teacher, title, chapter.id if chapter else None,
+            item["filename"], item["data"], "", kp_ids[:3], category, course.id,
         )
         created.append(resource)
     return created

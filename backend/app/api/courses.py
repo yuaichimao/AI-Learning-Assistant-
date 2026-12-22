@@ -45,28 +45,29 @@ def list_course_resources(
 ):
     if not db.get(Course, course_id):
         raise AppError("课程不存在", 404)
-    chapter_ids = [c.id for c in db.query(Chapter).filter(Chapter.course_id == course_id).all()]
-    if not chapter_ids:
-        return ok([])
-    query = db.query(CourseResource).filter(
-        CourseResource.chapter_id.in_(chapter_ids),
+    chapter_ids = {c.id for c in db.query(Chapter).filter(Chapter.course_id == course_id).all()}
+    rows = db.query(CourseResource).filter(
         CourseResource.status == "approved",
-    )
-    rows = query.order_by(CourseResource.created_at.desc()).all()
+    ).order_by(CourseResource.created_at.desc()).all()
+    from app.services.resource_service import normalize_category, resource_course_id
+    rows = [r for r in rows if resource_course_id(db, r) == course_id]
     if category:
-        from app.services.resource_service import normalize_category
         cat = normalize_category(category)
-        rows = [r for r in rows if (r.category or "textbook") == cat]
+        rows = [r for r in rows if (r.category or "courseware") == cat]
     keyword = (q or "").strip().lower()
     if keyword:
         rows = [r for r in rows if keyword in r.title.lower() or keyword in (r.content or "").lower()]
+    chapter_map = {c.id: c.title for c in db.query(Chapter).filter(Chapter.id.in_(chapter_ids)).all()} if chapter_ids else {}
     return ok([
         {
             "id": r.id,
             "title": r.title,
             "category": r.category or "courseware",
-            "categoryText": {"courseware": "课件", "textbook": "教材", "exercise": "习题"}.get(r.category or "courseware", "课件"),
-            "chapterId": r.chapter_id,
+            "categoryText": {"courseware": "课件", "textbook": "课本", "exercise": "习题"}.get(r.category or "courseware", "课件"),
+            "chapterId": r.chapter_id or "",
+            "chapterTitle": chapter_map.get(r.chapter_id, "全课程（不按章节）") if r.chapter_id else "全课程（不按章节）",
+            "scope": "chapter" if r.chapter_id else "course",
+            "scopeText": "按章节" if r.chapter_id else "不按章节",
             "fileType": r.file_type,
             "indexStatus": r.index_status,
             "kbVersion": r.kb_version,
@@ -74,7 +75,6 @@ def list_course_resources(
         }
         for r in rows
     ])
-
 
 @router.get("/{course_id}/chapters")
 def list_chapters(course_id: str, db: Session = Depends(get_db),

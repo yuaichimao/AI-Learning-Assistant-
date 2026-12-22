@@ -33,7 +33,7 @@ def sync_resource(db: Session, resource: CourseResource) -> dict:
                 documents=chunks,
                 embeddings=[hash_embedding(c) for c in chunks],
                 metadatas=[
-                    {"course_id": resource.chapter.course_id if resource.chapter else "",
+                    {"course_id": resource.chapter.course_id if resource.chapter else (resource.course_id or ""),
                      "resource_id": resource.id, "title": resource.title}
                     for _ in chunks
                 ],
@@ -93,10 +93,11 @@ def _sources_with_course(db: Session, chunks, resource_map: dict) -> list[dict]:
         resource = resource_map.get(c.resource_id)
         chapter = resource.chapter if resource else None
         course = None
-        if chapter:
-            if chapter.course_id not in course_cache:
-                course_cache[chapter.course_id] = db.get(Course, chapter.course_id)
-            course = course_cache[chapter.course_id]
+        course_id = chapter.course_id if chapter else (resource.course_id if resource else "")
+        if course_id:
+            if course_id not in course_cache:
+                course_cache[course_id] = db.get(Course, course_id)
+            course = course_cache[course_id]
         item["courseId"] = course.id if course else ""
         item["courseName"] = course.name if course else ""
         sources.append(item)

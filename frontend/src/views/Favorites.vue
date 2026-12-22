@@ -15,7 +15,7 @@
         <div class="item-main">
           <div class="title-row">
             <strong>{{ r.title }}</strong>
-            <span class="tag">{{ r.categoryText || ({ courseware: '课件', textbook: '教材', exercise: '习题' }[r.category] || '课件') }}</span>
+            <span class="tag">{{ r.categoryText || ({ courseware: '课件', textbook: '课本', exercise: '习题' }[r.category] || '课件') }}</span>
             <span class="tag">{{ r.courseName }}</span>
             <span class="tag gray">{{ r.chapterTitle }}</span>
             <span class="tag gray">{{ (r.fileType || 'txt').toUpperCase() }}</span>

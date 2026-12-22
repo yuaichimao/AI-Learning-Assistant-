@@ -6,6 +6,7 @@ import re
 import uuid
 from collections import defaultdict, deque
 
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
@@ -568,7 +569,10 @@ def _kp_context(db: Session, kp: KnowledgePoint) -> dict:
         chapter = next((c for c in chapter_list if c.order_no == kp.order_no), chapter_list[0] if chapter_list else None)
     if not resources and chapter:
         resources = db.query(CourseResource).filter(
-            CourseResource.chapter_id == chapter.id,
+            or_(
+                CourseResource.chapter_id == chapter.id,
+                and_(CourseResource.chapter_id.is_(None), CourseResource.course_id == chapter.course_id),
+            ),
             CourseResource.status == "approved",
         ).all()
     return {
@@ -911,7 +915,10 @@ def generate_teaching_html(db: Session, user: User, kp_id: str) -> dict:
 def _chapter_context(db: Session, chapter: Chapter) -> dict:
     course = db.get(Course, chapter.course_id)
     resources = db.query(CourseResource).filter(
-        CourseResource.chapter_id == chapter.id,
+        or_(
+            CourseResource.chapter_id == chapter.id,
+            and_(CourseResource.chapter_id.is_(None), CourseResource.course_id == chapter.course_id),
+        ),
         CourseResource.status == "approved",
     ).order_by(CourseResource.created_at).all()
     return {

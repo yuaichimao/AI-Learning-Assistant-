@@ -132,7 +132,7 @@ def test_resource_library_and_detail(client, headers):
     assert "attachment" in download.headers.get("content-disposition", "")
     assert "二叉树" in download.text
 
-    # 教师上传习题并审核通过后，资料库可按教材/习题分类筛选
+    # 教师上传习题并审核通过后，资料库可按课本/习题分类筛选
     exercise = client.post(
         "/api/v1/resources", headers=headers["teacher"],
         data={"title": "链式存储习题", "chapterId": "ch_1", "content": "已知线性表采用链式存储，请分析插入和删除操作的时间复杂度。", "category": "exercise"},

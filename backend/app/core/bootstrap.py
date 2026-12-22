@@ -35,7 +35,7 @@ def _ensure_path_columns() -> None:
 
 
 def _ensure_resource_columns() -> None:
-    """已有数据库补充资源分类列（教材/习题）。"""
+    """已有数据库补充资源分类、课程列，并允许资源不按章节存放。"""
     inspector = inspect(engine)
     if "course_resource" not in inspector.get_table_names():
         return
@@ -44,13 +44,64 @@ def _ensure_resource_columns() -> None:
         if "category" not in cols:
             conn.execute(text("ALTER TABLE course_resource ADD COLUMN category VARCHAR(16) DEFAULT 'courseware'"))
         else:
-            # 兼容上一版误把历史资料默认成 textbook 的库：只迁移原始课件和演示数据
             conn.execute(text(
                 "UPDATE course_resource SET category='courseware' WHERE category IS NULL OR category='' "
                 "OR (category='textbook' AND (id LIKE 'r_cpp101_%' OR id LIKE 'r_os101_%' "
                 "OR id LIKE 'r_co101_%' OR id LIKE 'r_ds101_%' OR id IN ('r_1','r_2','r_3','r_4','r_5','r_6')))"
             ))
-
+        if "course_id" not in cols:
+            conn.execute(text("ALTER TABLE course_resource ADD COLUMN course_id VARCHAR(32) DEFAULT ''"))
+        conn.execute(text(
+            "UPDATE course_resource SET course_id = COALESCE(NULLIF(course_id, ''), "
+            "(SELECT course_id FROM chapter WHERE chapter.id = course_resource.chapter_id), '') "
+            "WHERE course_id IS NULL OR course_id = ''"
+        ))
+    # 旧版 SQLite 的 chapter_id 是 NOT NULL；不按章节的资源需要允许 NULL，做一次安全重建
+    info = {c["name"]: c for c in inspect(engine).get_columns("course_resource")}
+    if engine.dialect.name == "sqlite" and not info.get("chapter_id", {}).get("nullable", True):
+        raw = engine.raw_connection()
+        try:
+            cur = raw.cursor()
+            cur.execute("PRAGMA foreign_keys=OFF")
+            cur.execute("BEGIN")
+            cur.execute("""CREATE TABLE course_resource_new (
+                id VARCHAR(32) NOT NULL,
+                chapter_id VARCHAR(32),
+                course_id VARCHAR(32),
+                teacher_id VARCHAR(32) NOT NULL,
+                title VARCHAR(128) NOT NULL,
+                category VARCHAR(16) DEFAULT 'courseware',
+                file_type VARCHAR(16),
+                file_size INTEGER,
+                file_path VARCHAR(300),
+                content TEXT,
+                status VARCHAR(16),
+                index_status VARCHAR(16),
+                kb_version INTEGER,
+                created_at DATETIME,
+                PRIMARY KEY (id),
+                FOREIGN KEY(chapter_id) REFERENCES chapter (id),
+                FOREIGN KEY(course_id) REFERENCES course (id),
+                FOREIGN KEY(teacher_id) REFERENCES user (id)
+            )""")
+            cur.execute("""INSERT INTO course_resource_new
+                (id, chapter_id, course_id, teacher_id, title, category, file_type, file_size, file_path,
+                 content, status, index_status, kb_version, created_at)
+                SELECT id, CASE WHEN chapter_id = '' THEN NULL ELSE chapter_id END, course_id, teacher_id, title,
+                       COALESCE(category, 'courseware'), file_type, file_size, file_path,
+                       content, status, index_status, kb_version, created_at
+                FROM course_resource""")
+            cur.execute("DROP TABLE course_resource")
+            cur.execute("ALTER TABLE course_resource_new RENAME TO course_resource")
+            cur.execute("CREATE INDEX IF NOT EXISTS ix_course_resource_chapter_id ON course_resource (chapter_id)")
+            cur.execute("CREATE INDEX IF NOT EXISTS ix_course_resource_course_id ON course_resource (course_id)")
+            raw.commit()
+            cur.execute("PRAGMA foreign_keys=ON")
+        except Exception:
+            raw.rollback()
+            raise
+        finally:
+            raw.close()
 
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)

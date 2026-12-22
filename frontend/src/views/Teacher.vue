@@ -9,7 +9,7 @@
     </div>
 
     <h3>上传课程资源</h3>
-    <p class="hint">一次可选择或拖拽多个文件；课程、章节、资料分类（课件/教材/习题）和关联知识点由审批与处理 Agent 根据文件名和内容自动判断。</p>
+    <p class="hint">一次可选择或拖拽多个文件；所属课程、是否按章节（整本课本不强行拆章）、资料分类（课件/课本/习题）和关联知识点由审批与处理 Agent 根据文件名和内容自动判断。</p>
     <input ref="fileInput" type="file" class="file-input" accept=".pdf,.ppt,.pptx,.docx,.txt,.md" multiple @change="onFile" />
     <div class="upload-area" :class="{ dragging: dragOver, 'has-file': files.length > 0 }"
          @click="openFilePicker" @dragover.prevent="onDragOver" @dragleave.prevent="onDragLeave" @drop.prevent="onDrop">
@@ -54,7 +54,7 @@
     <div v-for="r in mine" :key="r.id" class="item">
       <div class="res-line">
         <strong>{{ r.title }}</strong>
-        <span class="tag">{{ r.categoryText || ({ courseware: '课件', textbook: '教材', exercise: '习题' }[r.category] || '课件') }}</span>
+        <span class="tag">{{ r.categoryText || ({ courseware: '课件', textbook: '课本', exercise: '习题' }[r.category] || '课件') }}</span>
         <span class="tag">{{ r.courseName }} · {{ r.chapterTitle }}</span>
         <span :class="['tag', statusClass(r.status)]">{{ statusText[r.status] || r.status }}</span>
       </div>
