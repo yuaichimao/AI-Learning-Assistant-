@@ -7,11 +7,11 @@
           <span>AI课程学习助手</span>
         </div>
         <h1>让课程资料<br />真正成为你的学习助手</h1>
-        <p class="intro-desc">基于课程知识库的对话式问答、可解释的学习路径推荐和资料库管理，覆盖学生、教师和管理员三种角色。</p>
+        <p class="intro-desc">基于课程知识库的对话式问答、测验驱动的学习画像与路径推荐、智能审批与资源管理，覆盖学生、教师和管理员三种角色。</p>
         <ul class="intro-points">
-          <li><span class="point-index">01</span><div><strong>课程资料问答</strong><em>优先检索所选课程课件，未命中扩大检索或联网补充，回答附引用来源。</em></div></li>
-          <li><span class="point-index">02</span><div><strong>学习路径推荐</strong><em>按照知识点先修关系生成学习顺序，自动跳过已掌握内容。</em></div></li>
-          <li><span class="point-index">03</span><div><strong>教学与资源管理</strong><em>教师新增课程章节、上传资料，管理员审核资源并配置 AI 组件。</em></div></li>
+          <li><span class="point-index">01</span><div><strong>课程资料问答</strong><em>对话式 Agent 优先检索所选课程资料，未命中扩大检索或联网补充，回答附引用来源。</em></div></li>
+          <li><span class="point-index">02</span><div><strong>学习画像与路径推荐</strong><em>通过章节测试更新知识点掌握状态，路径推荐 Agent 按章节和先修关系生成路线图、学习计划与建议。</em></div></li>
+          <li><span class="point-index">03</span><div><strong>智能审批与资源管理</strong><em>教师可一次上传多个文件，审批与处理 Agent 自动判断课程、章节、范围和分类，必要时自动新建课程章节；管理员审核资源并配置 AI 组件。</em></div></li>
         </ul>
         <div class="intro-foot">《软件系统设计与应用S》课程设计 · 潘洋熙 杨宪超 黄杰</div>
       </section>
@@ -57,7 +57,7 @@
               <strong>学生</strong><span>提问、学习路径、资料库</span>
             </button>
             <button type="button" class="role-card" :class="{ active: reg.role === 'teacher' }" @click="reg.role = 'teacher'">
-              <strong>教师</strong><span>上传资源、课程章节</span>
+              <strong>教师</strong><span>上传资料、查看学生学习情况</span>
             </button>
           </div>
 
