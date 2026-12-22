@@ -58,20 +58,6 @@
       <div class="hint" style="margin-top:5px">索引状态：{{ r.indexStatus }} · 知识库版本 v{{ r.kbVersion }} · {{ r.fileType.toUpperCase() }}</div>
     </div>
 
-    <h3 style="margin-top:26px;">常见问题管理</h3>
-    <div class="row">
-      <input v-model="faqQuestion" placeholder="问题" style="flex:1; min-width:200px" />
-      <input v-model="faqAnswer" placeholder="答案" style="flex:2; min-width:240px" />
-      <button class="primary small" @click="addFaq">添加常见问题</button>
-    </div>
-    <div v-if="!faqs.length" class="hint">当前课程还没有常见问题</div>
-    <div v-for="f in faqs" :key="f.id" class="item">
-      <div class="res-line">
-        <strong>{{ f.question }}</strong>
-        <button class="danger small" @click="deleteFaq(f.id)">删除</button>
-      </div>
-      <div class="hint" style="margin-top:4px">{{ f.answer }}</div>
-    </div>
   </div>
 </template>
 
@@ -92,9 +78,6 @@ const error = ref('')
 const message = ref('')
 const stats = ref(null)
 const mine = ref([])
-const faqs = ref([])
-const faqQuestion = ref('')
-const faqAnswer = ref('')
 const showNewCourse = ref(false)
 const newCourseName = ref('')
 const newCourseDesc = ref('')
@@ -117,7 +100,6 @@ async function onCourseChange() {
     chapters.value = chs || []
     knowledgePoints.value = kps || []
     if (chapters.value.length) chapterId.value = chapters.value[0].id
-    await loadFaqs()
   } catch (e) { error.value = e.message }
 }
 
@@ -165,29 +147,6 @@ async function createChapter() {
     newChapterTitle.value = ''
     showNewChapter.value = false
     message.value = `已新增章节：${ch.title}`
-  } catch (e) { error.value = e.message }
-}
-
-async function loadFaqs() {
-  if (!courseId.value) return
-  try { faqs.value = await http.get(`/courses/${courseId.value}/faqs`) } catch (e) { error.value = e.message }
-}
-
-async function addFaq() {
-  error.value = ''
-  try {
-    await http.post(`/courses/${courseId.value}/faqs`, { question: faqQuestion.value, answer: faqAnswer.value })
-    faqQuestion.value = ''
-    faqAnswer.value = ''
-    await loadFaqs()
-  } catch (e) { error.value = e.message }
-}
-
-async function deleteFaq(id) {
-  error.value = ''
-  try {
-    await http.delete(`/courses/faqs/${id}`)
-    await loadFaqs()
   } catch (e) { error.value = e.message }
 }
 

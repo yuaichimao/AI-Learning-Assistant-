@@ -58,11 +58,6 @@ class LearningRecordRequest(BaseModel):
     mastery: int = 80
 
 
-class FAQRequest(BaseModel):
-    question: str
-    answer: str
-
-
 class UserStatusRequest(BaseModel):
     status: str
 

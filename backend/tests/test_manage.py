@@ -1,16 +1,9 @@
-def test_faq_management(client, headers):
-    create = client.post("/api/v1/courses/CS101/faqs", headers=headers["teacher"],
-                         json={"question": "栈和队列有什么区别？", "answer": "栈后进先出，队列先进先出。"})
-    assert create.status_code == 200
-    fid = create.json()["data"]["id"]
-    listed = client.get("/api/v1/courses/CS101/faqs", headers=headers["student"]).json()["data"]
-    assert any(f["id"] == fid for f in listed)
-    forbidden = client.post("/api/v1/courses/CS101/faqs", headers=headers["student"],
-                            json={"question": "q", "answer": "a"})
-    assert forbidden.status_code == 403
-    delete = client.delete(f"/api/v1/courses/faqs/{fid}", headers=headers["teacher"])
-    assert delete.status_code == 200
-    assert all(f["id"] != fid for f in client.get("/api/v1/courses/CS101/faqs", headers=headers["student"]).json()["data"])
+def test_teacher_upload_records(client, headers):
+    upload = client.post("/api/v1/resources", headers=headers["teacher"],
+                         data={"title": "上传记录测试资源", "chapterId": "ch_1", "content": "上传记录测试正文。"}).json()["data"]
+    mine = client.get("/api/v1/resources/mine", headers=headers["teacher"]).json()["data"]
+    assert any(r["id"] == upload["id"] for r in mine)
+    assert client.get("/api/v1/resources/mine", headers=headers["student"]).status_code == 403
 
 
 def test_user_status_management(client, headers):

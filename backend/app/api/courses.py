@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import require_roles
 from app.core.errors import AppError, ok
-from app.schemas import ChapterCreateRequest, CourseCreateRequest, FAQRequest
-from app.models import Chapter, Course, CourseResource, FAQ, KnowledgePoint, User
+from app.schemas import ChapterCreateRequest, CourseCreateRequest
+from app.models import Chapter, Course, CourseResource, KnowledgePoint, User
 
 router = APIRouter(prefix="/api/v1/courses", tags=["课程与资源"])
 
@@ -105,36 +105,3 @@ def list_knowledge_points(course_id: str, db: Session = Depends(get_db),
          "prerequisiteId": k.prerequisite_id, "orderNo": k.order_no}
         for k in rows
     ])
-
-
-@router.get("/{course_id}/faqs")
-def list_faqs(course_id: str, db: Session = Depends(get_db),
-              user: User = Depends(require_roles("student", "teacher", "admin"))):
-    if not db.get(Course, course_id):
-        raise AppError("课程不存在", 404)
-    rows = db.query(FAQ).filter(FAQ.course_id == course_id).all()
-    return ok([{"id": f.id, "question": f.question, "answer": f.answer} for f in rows])
-
-
-@router.post("/{course_id}/faqs")
-def create_faq(course_id: str, req: FAQRequest, db: Session = Depends(get_db),
-               user: User = Depends(require_roles("teacher", "admin"))):
-    if not db.get(Course, course_id):
-        raise AppError("课程不存在", 404)
-    if not req.question.strip() or not req.answer.strip():
-        raise AppError("问题和答案不能为空", 400)
-    faq = FAQ(id=f"faq_{uuid.uuid4().hex[:10]}", course_id=course_id, question=req.question.strip(), answer=req.answer.strip())
-    db.add(faq)
-    db.commit()
-    return ok({"id": faq.id, "question": faq.question, "answer": faq.answer}, "已添加")
-
-
-@router.delete("/faqs/{faq_id}")
-def delete_faq(faq_id: str, db: Session = Depends(get_db),
-               user: User = Depends(require_roles("teacher", "admin"))):
-    faq = db.get(FAQ, faq_id)
-    if not faq:
-        raise AppError("常见问题不存在", 404)
-    db.delete(faq)
-    db.commit()
-    return ok({"id": faq_id}, "已删除")

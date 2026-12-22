@@ -11,7 +11,7 @@
         <ul class="intro-points">
           <li><span class="point-index">01</span><div><strong>课程资料问答</strong><em>优先检索所选课程课件，未命中扩大检索或联网补充，回答附引用来源。</em></div></li>
           <li><span class="point-index">02</span><div><strong>学习路径推荐</strong><em>按照知识点先修关系生成学习顺序，自动跳过已掌握内容。</em></div></li>
-          <li><span class="point-index">03</span><div><strong>教学与资源管理</strong><em>教师上传资料和维护常见问题，管理员审核资源并配置 AI 组件。</em></div></li>
+          <li><span class="point-index">03</span><div><strong>教学与资源管理</strong><em>教师新增课程章节、上传资料，管理员审核资源并配置 AI 组件。</em></div></li>
         </ul>
         <div class="intro-foot">《软件系统设计与应用S》课程设计 · 潘洋熙 杨宪超 黄杰</div>
       </section>
@@ -57,7 +57,7 @@
               <strong>学生</strong><span>提问、学习路径、资料库</span>
             </button>
             <button type="button" class="role-card" :class="{ active: reg.role === 'teacher' }" @click="reg.role = 'teacher'">
-              <strong>教师</strong><span>上传资源、常见问题</span>
+              <strong>教师</strong><span>上传资源、课程章节</span>
             </button>
           </div>
 
