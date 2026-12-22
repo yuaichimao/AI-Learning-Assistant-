@@ -173,7 +173,7 @@
                     状态：{{ masteryText(masteryMap[item.knowledgePointId] ?? item.mastery ?? 0) }}
                   </button>
                   <button class="ghost small" :disabled="teachingLoadingId === item.knowledgePointId" @click="generateTeaching(item)">
-                    {{ teachingLoadingId === item.knowledgePointId ? '生成中…' : 'Agent 生成教学 HTML' }}
+                    {{ teachingLoadingId === item.knowledgePointId ? 'Agent 生成中…' : 'Agent 生成教学 HTML' }}
                   </button>
                 </div>
               </div>
@@ -189,7 +189,7 @@
         <div class="teaching-head">
           <div>
             <strong>{{ teachingTitle }}</strong>
-            <span class="hint">教学 HTML 页面预览</span>
+            <span class="hint">教学 HTML 预览{{ teachingMeta ? ' · ' + teachingMeta : '' }}</span>
           </div>
           <div class="teaching-actions">
             <button class="ghost small" @click="openTeachingWindow">新窗口打开</button>
@@ -219,6 +219,7 @@ const teachingHtml = ref('')
 const teachingTitle = ref('')
 const teachingFilename = ref('教学页面.html')
 const teachingLoadingId = ref('')
+const teachingMeta = ref('')
 
 const knowledgePoints = computed(() =>
   (profile.value.chapters || []).flatMap(ch => ch.knowledgePoints || [])
@@ -373,6 +374,9 @@ async function generateTeaching(item) {
     teachingHtml.value = data.html || ''
     teachingTitle.value = data.title || item.knowledgePointName
     teachingFilename.value = data.filename || `${item.knowledgePointName}-教学页面.html`
+    teachingMeta.value = data.webSearchUsed
+      ? '已结合 Tavily 网络资料'
+      : (data.mode === 'llm' ? '基于课程资料生成' : '课程模板生成')
   } catch (e) {
     error.value = e.message
   } finally {

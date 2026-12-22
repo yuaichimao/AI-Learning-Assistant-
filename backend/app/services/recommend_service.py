@@ -1,6 +1,7 @@
 import html
 import json
 import math
+import httpx
 import re
 import uuid
 from collections import defaultdict, deque
@@ -558,13 +559,13 @@ def _kp_context(db: Session, kp: KnowledgePoint) -> dict:
     if resources:
         chapter = db.get(Chapter, resources[0].chapter_id)
     if not chapter:
-        chapter = (
+        chapter_list = (
             db.query(Chapter)
             .filter(Chapter.course_id == kp.course_id)
             .order_by(Chapter.order_no, Chapter.id)
             .all()
         )
-        chapter = next((c for c in chapter if c.order_no == kp.order_no), chapter[0] if chapter else None)
+        chapter = next((c for c in chapter_list if c.order_no == kp.order_no), chapter_list[0] if chapter_list else None)
     if not resources and chapter:
         resources = db.query(CourseResource).filter(
             CourseResource.chapter_id == chapter.id,
@@ -574,137 +575,386 @@ def _kp_context(db: Session, kp: KnowledgePoint) -> dict:
         "course": course,
         "chapter": chapter,
         "resources": resources,
-        "content": "\n".join((r.content or "") for r in resources)[:6000],
+        "content": "\n".join((r.content or "") for r in resources)[:5000],
     }
 
 
-def _fallback_html(kp: KnowledgePoint, ctx: dict, mastery: int) -> str:
+def _web_search_teaching(db: Session, kp: KnowledgePoint, ctx: dict) -> tuple[list[dict], str]:
+    """复用管理端 Tavily 配置，为教学 HTML 补充网络参考资料。"""
+    from app.core.bootstrap import current_web_search_runtime
+
+    runtime = current_web_search_runtime(db)
+    if not runtime["enabled"] or not runtime["api_key"]:
+        return [], "not_configured"
     course = ctx["course"]
-    chapter = ctx["chapter"]
+    query = f"{course.name if course else ''} {kp.name} 原理 例题 教程".strip()
+    try:
+        resp = httpx.post(
+            runtime["base_url"],
+            json={
+                "api_key": runtime["api_key"],
+                "query": query,
+                "search_depth": "basic",
+                "max_results": 4,
+            },
+            timeout=12.0,
+        )
+        resp.raise_for_status()
+        results = []
+        for item in resp.json().get("results", []):
+            url = item.get("url") or ""
+            if not url:
+                continue
+            results.append({
+                "title": item.get("title") or url,
+                "url": url,
+                "content": (item.get("content") or "")[:500],
+            })
+        return results[:4], "ok"
+    except Exception:
+        return [], "failed"
+
+
+def _fallback_teaching_data(kp: KnowledgePoint, ctx: dict, mastery: int) -> dict:
     content = ctx["content"].strip()
-    paras = [p.strip() for p in re.split(r"\n+", content) if p.strip()][:8]
-    excerpt = "".join(f"<p>{html.escape(p[:320])}</p>" for p in paras) or "<p>暂无课程资料正文，请结合课堂笔记补充。</p>"
+    paras = [p.strip() for p in re.split(r"\n+", content) if p.strip()]
+    concepts = []
+    for i, para in enumerate(paras[:4], start=1):
+        concepts.append({"title": f"课程资料要点 {i}", "content": para[:280]})
+    if not concepts:
+        concepts = [{"title": "基本概念", "content": f"请结合课程资料理解「{kp.name}」的定义和用途。"}]
     state = "未掌握" if mastery < 30 else ("不熟练" if mastery < 80 else "熟练")
-    tips = {
-        "未掌握": "建议先阅读核心概念，再结合课件中的例子完成一次复述和练习。",
-        "不熟练": "建议先回顾易错点，再通过例题或代码练习巩固，并在一周内复习一次。",
-        "熟练": "建议快速回顾并尝试综合应用，可把时间投入到后续知识点。",
+    advice = {
+        "未掌握": "先理解核心概念，再结合课件例子完成一次复述和练习。",
+        "不熟练": "先回顾易错点，再通过例题或练习巩固，并在一周内复习一次。",
+        "熟练": "快速回顾后尝试综合应用，把更多时间投入后续知识点。",
     }[state]
-    course_name = course.name if course else ""
-    chapter_title = chapter.title if chapter else ""
-    return f"""<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{html.escape(kp.name)} - 教学页面</title>
-<style>
-body {{ margin: 0; padding: 32px; background: #f4f8fc; color: #1f2937; font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif; line-height: 1.85; }}
-.page {{ max-width: 860px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 32px 38px; box-shadow: 0 8px 28px rgba(24, 58, 92, .12); }}
-h1 {{ margin: 0 0 8px; color: #174267; font-size: 28px; }}
-h2 {{ margin: 26px 0 10px; color: #1f4e79; font-size: 19px; border-left: 4px solid #2f6ea3; padding-left: 10px; }}
-.meta {{ color: #64748b; font-size: 13px; margin-bottom: 18px; }}
-.tag {{ display: inline-block; padding: 2px 10px; border-radius: 12px; background: #eef5fc; color: #1f4e79; font-size: 12px; margin-right: 6px; }}
-.card {{ background: #f8fbfe; border: 1px solid #dce8f3; border-radius: 10px; padding: 14px 18px; }}
-ul {{ padding-left: 22px; }}
-.excerpt p {{ margin: 8px 0; }}
-.small {{ color: #8a98a8; font-size: 12px; }}
-</style>
-</head>
-<body>
-<div class="page">
-  <h1>{html.escape(kp.name)}</h1>
-  <div class="meta">{html.escape(course_name)} · {html.escape(chapter_title)} · 难度 {kp.difficulty or 1} · 当前状态：{state}</div>
-  <span class="tag">学习目标</span>
-  <div class="card">
-    <ul>
-      <li>理解「{html.escape(kp.name)}」的基本概念和适用场景。</li>
-      <li>能够结合课程资料说明其关键步骤、性质或实现要点。</li>
-      <li>能够完成相关基础练习，并判断常见错误。</li>
-    </ul>
-  </div>
-  <h2>核心内容</h2>
-  <div class="excerpt">{excerpt}</div>
-  <h2>学习建议</h2>
-  <div class="card">{html.escape(tips)}</div>
-  <h2>自测与思考</h2>
-  <div class="card">
-    <ul>
-      <li>用自己的话解释「{html.escape(kp.name)}」的核心思想。</li>
-      <li>结合课件中的例子，说明该知识点的关键步骤或易错点。</li>
-      <li>如果换一个题目条件，这个知识点应如何应用？</li>
-    </ul>
-  </div>
-  <p class="small">本页面由课程学习助手根据课程资料自动生成，请结合课件原文核对。</p>
-</div>
-</body>
-</html>"""
+    return {
+        "objectives": [
+            f"理解「{kp.name}」的基本概念和适用场景。",
+            "能够结合课程资料说明关键步骤、性质或实现要点。",
+            "能够完成相关基础练习并判断常见错误。",
+        ],
+        "concepts": concepts,
+        "keyPoints": [
+            f"掌握「{kp.name}」的核心定义与关键性质。",
+            "注意概念之间的联系和常见易错点。",
+            "结合课件示例理解其应用方式。",
+        ],
+        "example": {
+            "title": "结合课件理解",
+            "content": (paras[4] if len(paras) > 4 else paras[0])[:500] if paras else f"结合课程中的例子理解「{kp.name}」。",
+        },
+        "summary": f"「{kp.name}」是本课程的重要知识点，需要掌握概念、关键步骤和典型应用。",
+        "quiz": [
+            {"question": f"用自己的话解释「{kp.name}」的核心思想。", "answer": "能说明定义、关键步骤或性质即可。"},
+            {"question": f"结合一个例子说明「{kp.name}」的应用或易错点。", "answer": "结合课件例题或课堂练习作答。"},
+        ],
+        "advice": advice,
+    }
 
 
-def _extract_html(text: str) -> str | None:
-    raw = (text or "").strip()
-    if raw.startswith("```"):
-        raw = re.sub(r"^```(?:html)?\s*", "", raw, flags=re.IGNORECASE)
-        raw = re.sub(r"\s*```$", "", raw)
-    lower = raw.lower()
-    start = lower.find("<!doctype")
-    if start < 0:
-        start = lower.find("<html")
-    end = lower.rfind("</html>")
-    if start >= 0 and end > start:
-        raw = raw[start:end + 7]
-    if "<html" not in raw.lower() or "</html>" not in raw.lower():
-        return None
-    raw = re.sub(r"<script\b[^>]*>.*?</script>", "", raw, flags=re.IGNORECASE | re.DOTALL)
-    return raw
+def _as_str_list(value, limit: int) -> list[str]:
+    out = []
+    if isinstance(value, list):
+        for item in value:
+            if isinstance(item, dict):
+                item = item.get("content") or item.get("text") or item.get("title") or ""
+            text = str(item).strip()
+            if text:
+                out.append(text[:500])
+            if len(out) >= limit:
+                break
+    return out
 
 
-def _llm_html(db: Session, kp: KnowledgePoint, ctx: dict, mastery: int) -> str | None:
+def _normalize_teaching_data(obj, fallback: dict) -> dict:
+    if not isinstance(obj, dict):
+        return fallback
+    data = {}
+    objectives = _as_str_list(obj.get("objectives"), 4) or fallback["objectives"]
+    data["objectives"] = objectives
+
+    concepts = []
+    raw_concepts = obj.get("concepts")
+    if isinstance(raw_concepts, list):
+        for c in raw_concepts[:5]:
+            if isinstance(c, dict):
+                title = str(c.get("title") or "").strip() or "核心概念"
+                content = str(c.get("content") or c.get("text") or "").strip()
+            else:
+                title, content = "核心概念", str(c).strip()
+            if content:
+                concepts.append({"title": title[:60], "content": content[:600]})
+    data["concepts"] = concepts or fallback["concepts"]
+    data["keyPoints"] = _as_str_list(obj.get("keyPoints"), 5) or fallback["keyPoints"]
+
+    example = obj.get("example")
+    if isinstance(example, dict):
+        data["example"] = {
+            "title": str(example.get("title") or "示例").strip()[:80],
+            "content": str(example.get("content") or example.get("text") or "").strip()[:800],
+        }
+    elif isinstance(example, str) and example.strip():
+        data["example"] = {"title": "示例", "content": example.strip()[:800]}
+    else:
+        data["example"] = fallback["example"]
+
+    summary = obj.get("summary")
+    data["summary"] = str(summary).strip()[:600] if summary else fallback["summary"]
+    quiz = []
+    raw_quiz = obj.get("quiz")
+    if isinstance(raw_quiz, list):
+        for q in raw_quiz[:4]:
+            if isinstance(q, dict):
+                question = str(q.get("question") or "").strip()
+                answer = str(q.get("answer") or "").strip()
+                if question:
+                    quiz.append({"question": question[:300], "answer": answer[:500]})
+            elif str(q).strip():
+                quiz.append({"question": str(q).strip()[:300], "answer": ""})
+    data["quiz"] = quiz or fallback["quiz"]
+    advice = obj.get("advice")
+    data["advice"] = str(advice).strip()[:500] if advice else fallback["advice"]
+    return data
+
+
+def _llm_teaching_data(db: Session, kp: KnowledgePoint, ctx: dict, mastery: int,
+                       web_results: list[dict], fallback: dict) -> dict | None:
     try:
         from app.services import qa_service
         provider = qa_service._resolve_provider(db)
         if isinstance(provider, MockProvider):
             return None
-        provider.timeout = min(float(getattr(provider, "timeout", 45) or 45), 45.0)
+        provider.timeout = min(float(getattr(provider, "timeout", 30) or 30), 30.0)
         course = ctx["course"]
         chapter = ctx["chapter"]
         state = "未掌握" if mastery < 30 else ("不熟练" if mastery < 80 else "熟练")
+        web_text = ""
+        if web_results:
+            web_text = "网络参考资料：\n" + "\n".join(
+                f"- {r['title']}（{r['url']}）：{r['content'][:300]}" for r in web_results[:3]
+            ) + "\n"
         prompt = (
-            "你是课程教学页面生成助手。请根据下面的课程资料，为指定知识点生成一个完整、可直接打开的 HTML 教学页面。\n"
+            "你是课程教学助手。请根据课程资料和网络参考资料，为指定知识点设计一个简明、准确的 HTML 教学页面内容。\n"
             f"课程：{course.name if course else ''}\n章节：{chapter.title if chapter else ''}\n"
             f"知识点：{kp.name}\n难度：{kp.difficulty or 1}\n学生当前状态：{state}\n"
-            "要求：\n"
-            "1. 页面包含学习目标、核心概念、重点难点、例子或练习、小结和自测题；\n"
-            "2. 使用内联 style 写 CSS，不引用外部 CSS/JS/字体，不使用 JavaScript；\n"
-            "3. 内容要围绕课程资料，不要编造资料之外的事实；\n"
-            "4. 只输出完整 HTML 代码，从 <!DOCTYPE html> 到 </html>，不要输出解释或 Markdown 代码块。\n"
-            f"课程资料节选：\n{ctx['content'][:5000]}"
+            "请只输出 JSON，不要输出 HTML 或解释，格式：\n"
+            '{"objectives":["学习目标1","学习目标2","学习目标3"],'
+            '"concepts":[{"title":"概念标题","content":"概念讲解"}],'
+            '"keyPoints":["重点1","重点2","重点3"],'
+            '"example":{"title":"示例标题","content":"例题或代码示例"},'
+            '"summary":"本节小结",'
+            '"quiz":[{"question":"自测题","answer":"参考答案"}],'
+            '"advice":"针对当前掌握状态的学习建议"}\n'
+            "要求：内容简洁准确，概念 3-5 条，自测题 2-3 道，围绕知识点和资料，不编造资料之外的事实。\n"
+            f"课程资料节选：\n{ctx['content'][:3500]}\n{web_text}"
         )
         raw = provider.generate(prompt)
-        return _extract_html(raw)
+        obj = _parse_agent_json(raw)
+        if not obj:
+            return None
+        return _normalize_teaching_data(obj, fallback)
     except (ProviderError, AppError, Exception):
         return None
+
+
+def _render_teaching_html(kp: KnowledgePoint, ctx: dict, mastery: int, data: dict,
+                          web_results: list[dict], web_status: str) -> str:
+    course = ctx["course"]
+    chapter = ctx["chapter"]
+    state = "未掌握" if mastery < 30 else ("不熟练" if mastery < 80 else "熟练")
+    course_name = html.escape(course.name if course else "")
+    chapter_title = html.escape(chapter.title if chapter else "")
+    title = html.escape(kp.name or "")
+    objectives = "".join(f"<li>{html.escape(str(x))}</li>" for x in data.get("objectives", []))
+    concepts = "".join(
+        f'<div class="concept"><h3>{html.escape(str(c.get("title", "核心概念")))}</h3>'
+        f'<p>{html.escape(str(c.get("content", "")))}</p></div>'
+        for c in data.get("concepts", [])
+    )
+    key_points = "".join(f"<li>{html.escape(str(x))}</li>" for x in data.get("keyPoints", []))
+    example = data.get("example") or {}
+    example_title = html.escape(str(example.get("title", "示例")))
+    example_content = html.escape(str(example.get("content", "")))
+    summary = html.escape(str(data.get("summary", "")))
+    quiz_html = "".join(
+        f'<details class="quiz"><summary>{html.escape(str(q.get("question", "")))}</summary>'
+        f'<div class="answer">{html.escape(str(q.get("answer", "")) or "参考答案见课程资料")}</div></details>'
+        for q in data.get("quiz", [])
+    )
+    refs = []
+    for r in ctx.get("resources", [])[:3]:
+        refs.append(f'<li><span class="ref-type">课程资料</span>{html.escape(r.title or "")}</li>')
+    for item in web_results:
+        url = item.get("url") or ""
+        if url.startswith("http://") or url.startswith("https://"):
+            safe_url = html.escape(url, quote=True)
+            refs.append(
+                f'<li><span class="ref-type web">网络资料</span>'
+                f'<a href="{safe_url}" target="_blank" rel="noopener">{html.escape(item.get("title") or url)}</a></li>'
+            )
+    if web_status == "not_configured":
+        refs.append('<li><span class="ref-type">说明</span>管理端未启用 Tavily 网络搜索，本页面仅使用课程资料。</li>')
+    refs_html = "".join(refs) if refs else "<li>暂无参考资料</li>"
+    advice = html.escape(str(data.get("advice", "")))
+    web_tag = "已结合网络搜索资料" if web_results else "课程资料"
+
+    template = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>__TITLE__ - 教学页面</title>
+<style>
+:root { --ink: #172033; --muted: #64748b; --line: #e2e8f0; --blue: #1f4e79; --blue-2: #2f6ea3; --soft: #f4f8fc; --green: #1e8449; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #eef3f9; color: var(--ink); font-family: "Microsoft YaHei", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.8; }
+.hero { background: linear-gradient(135deg, #163a5c 0%, #1f4e79 55%, #2d6d93 100%); color: #fff; padding: 34px 28px 46px; }
+.hero-inner { max-width: 1000px; margin: 0 auto; }
+.breadcrumb { font-size: 13px; color: #cfe0f0; letter-spacing: .3px; }
+.hero h1 { margin: 10px 0 14px; font-size: 32px; line-height: 1.35; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.16); color: #f4f9ff; font-size: 12px; }
+.container { max-width: 1000px; margin: -22px auto 38px; padding: 0 20px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 20px 24px; box-shadow: 0 8px 24px rgba(18, 48, 80, .07); margin-bottom: 16px; }
+.section-title { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; font-size: 20px; color: var(--blue); }
+.section-title span.no { width: 28px; height: 28px; border-radius: 9px; background: var(--blue); color: #fff; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+.intro-note { color: var(--muted); font-size: 13px; }
+ul.clean { margin: 0; padding-left: 22px; }
+ul.clean li { margin: 7px 0; }
+ul.key-points { margin: 0; padding: 0; list-style: none; }
+ul.key-points li { position: relative; padding-left: 24px; margin: 9px 0; }
+ul.key-points li::before { content: "✓"; position: absolute; left: 0; top: 0; color: var(--green); font-weight: bold; }
+.concepts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.concept { border: 1px solid #dce8f3; background: #f9fcff; border-radius: 11px; padding: 14px 16px; }
+.concept h3 { margin: 0 0 7px; font-size: 16px; color: var(--blue); }
+.concept p { margin: 0; font-size: 14px; color: #475569; white-space: pre-wrap; }
+.example { border-left: 4px solid var(--blue-2); background: #f4f8fc; border-radius: 0 10px 10px 0; padding: 14px 16px; }
+.example h3 { margin: 0 0 6px; font-size: 15px; color: var(--blue); }
+.example p { margin: 0; white-space: pre-wrap; font-size: 14px; }
+.quiz { border: 1px solid #e3ebf3; border-radius: 9px; padding: 11px 14px; margin: 9px 0; background: #fff; }
+.quiz summary { cursor: pointer; font-weight: 600; color: #334155; outline: none; }
+.answer { margin-top: 8px; padding-top: 8px; border-top: 1px dashed #dbe5ef; color: #475569; font-size: 14px; }
+.refs { margin: 0; padding-left: 20px; font-size: 14px; }
+.refs li { margin: 7px 0; }
+.ref-type { display: inline-block; font-size: 11px; color: var(--blue); background: #eaf3fb; border-radius: 9px; padding: 1px 8px; margin-right: 8px; }
+.ref-type.web { color: #1e8449; background: #e8f7ee; }
+a { color: var(--blue-2); word-break: break-all; }
+.footer { text-align: center; color: #8a98a8; font-size: 12px; margin: 10px 0 28px; }
+.advice-box { background: #fff8e8; border: 1px solid #f0d7a0; border-radius: 10px; padding: 12px 16px; color: #7c5a12; }
+@media (max-width: 600px) { .hero { padding: 24px 18px 40px; } .hero h1 { font-size: 24px; } .card { padding: 16px; } }
+@media print { body { background: #fff; } .card { box-shadow: none; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero-inner">
+    <div class="breadcrumb">__COURSE__ · __CHAPTER__</div>
+    <h1>__TITLE__</h1>
+    <div class="chips">
+      <span class="chip">难度 __DIFFICULTY__</span>
+      <span class="chip">当前状态：__STATE__</span>
+      <span class="chip">__WEB_TAG__</span>
+    </div>
+  </div>
+</header>
+<main class="container">
+  <section class="card">
+    <h2 class="section-title"><span class="no">1</span>学习目标</h2>
+    <ul class="clean">__OBJECTIVES__</ul>
+  </section>
+  <section class="card">
+    <h2 class="section-title"><span class="no">2</span>核心概念</h2>
+    <div class="concepts">__CONCEPTS__</div>
+  </section>
+  <section class="card">
+    <h2 class="section-title"><span class="no">3</span>重点难点</h2>
+    <ul class="key-points">__KEY_POINTS__</ul>
+  </section>
+  <section class="card">
+    <h2 class="section-title"><span class="no">4</span>示例理解</h2>
+    <div class="example"><h3>__EXAMPLE_TITLE__</h3><p>__EXAMPLE_CONTENT__</p></div>
+  </section>
+  <section class="card">
+    <h2 class="section-title"><span class="no">5</span>本节小结</h2>
+    <p style="margin:0">__SUMMARY__</p>
+  </section>
+  <section class="card">
+    <h2 class="section-title"><span class="no">6</span>自测与思考</h2>
+    __QUIZ__
+  </section>
+  <section class="card">
+    <h2 class="section-title"><span class="no">7</span>学习建议</h2>
+    <div class="advice-box">__ADVICE__</div>
+  </section>
+  <section class="card">
+    <h2 class="section-title"><span class="no">8</span>参考资料</h2>
+    <ul class="refs">__REFS__</ul>
+  </section>
+  <div class="footer">本页面由路径推荐 Agent 根据课程资料__WEB_FOOTER__生成，请结合课程资料核对。</div>
+</main>
+</body>
+</html>"""
+    return (template
+            .replace("__TITLE__", title)
+            .replace("__COURSE__", course_name)
+            .replace("__CHAPTER__", chapter_title)
+            .replace("__DIFFICULTY__", str(kp.difficulty or 1))
+            .replace("__STATE__", state)
+            .replace("__WEB_TAG__", web_tag)
+            .replace("__OBJECTIVES__", objectives)
+            .replace("__CONCEPTS__", concepts)
+            .replace("__KEY_POINTS__", key_points)
+            .replace("__EXAMPLE_TITLE__", example_title)
+            .replace("__EXAMPLE_CONTENT__", example_content)
+            .replace("__SUMMARY__", summary)
+            .replace("__QUIZ__", quiz_html or "<p>暂无自测题</p>")
+            .replace("__ADVICE__", advice)
+            .replace("__REFS__", refs_html)
+            .replace("__WEB_FOOTER__", "和网络资料" if web_results else ""))
+
+
+_TEACHING_CACHE: dict = {}
 
 
 def generate_teaching_html(db: Session, user: User, kp_id: str) -> dict:
     kp = db.get(KnowledgePoint, kp_id)
     if not kp:
         raise AppError("知识点不存在", 404)
-    ctx = _kp_context(db, kp)
     record = db.query(LearningRecord).filter(
         LearningRecord.student_id == user.id,
         LearningRecord.knowledge_point_id == kp.id,
     ).first()
     mastery = record.mastery if record else 0
-    mode = "llm"
-    content = _llm_html(db, kp, ctx, mastery)
-    if not content:
-        content = _fallback_html(kp, ctx, mastery)
-        mode = "template"
-    return {
+    try:
+        from app.core.bootstrap import current_ai_runtime
+        runtime = current_ai_runtime(db)
+        cache_key = (kp.id, mastery, runtime.get("provider", "mock"), runtime.get("model", ""))
+        if cache_key in _TEACHING_CACHE:
+            return dict(_TEACHING_CACHE[cache_key])
+    except Exception:
+        cache_key = None
+    ctx = _kp_context(db, kp)
+    web_results, web_status = _web_search_teaching(db, kp, ctx)
+    fallback = _fallback_teaching_data(kp, ctx, mastery)
+    data = _llm_teaching_data(db, kp, ctx, mastery, web_results, fallback)
+    mode = "llm" if data is not None else "template"
+    if data is None:
+        data = fallback
+    content = _render_teaching_html(kp, ctx, mastery, data, web_results, web_status)
+    result = {
         "knowledgePointId": kp.id,
         "title": kp.name,
         "filename": f"{kp.name}-教学页面.html",
         "html": content,
         "mode": mode,
+        "webSearchUsed": bool(web_results),
+        "webSearchStatus": web_status,
+        "references": [{"title": r["title"], "url": r["url"]} for r in web_results],
     }
+    if cache_key is not None:
+        if len(_TEACHING_CACHE) >= 64:
+            _TEACHING_CACHE.clear()
+        _TEACHING_CACHE[cache_key] = result
+    return result
