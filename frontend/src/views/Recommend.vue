@@ -96,6 +96,7 @@
         <div class="agent-advice-title">路径推荐 Agent 建议</div>
         <p>{{ path.advice }}</p>
         <span v-if="path.agentMode === 'rule'" class="hint">当前未连接真实大模型，使用规则规划；在管理端配置 DeepSeek 后会由大模型生成排序和理由。</span>
+        <span class="hint">需要详细学习某个知识点时，可点击知识点卡片中的“Agent 生成教学 HTML”。</span>
       </div>
 
       <div v-if="path && path.items && path.items.length" class="path-summary">
@@ -172,7 +173,7 @@
                     状态：{{ masteryText(masteryMap[item.knowledgePointId] ?? item.mastery ?? 0) }}
                   </button>
                   <button class="ghost small" :disabled="teachingLoadingId === item.knowledgePointId" @click="generateTeaching(item)">
-                    {{ teachingLoadingId === item.knowledgePointId ? '生成中…' : '生成教学 HTML' }}
+                    {{ teachingLoadingId === item.knowledgePointId ? '生成中…' : 'Agent 生成教学 HTML' }}
                   </button>
                 </div>
               </div>
