@@ -83,12 +83,16 @@ def create_chapter(course_id: str, req: ChapterCreateRequest, db: Session = Depe
                    user: User = Depends(require_roles("teacher"))):
     if not db.get(Course, course_id):
         raise AppError("课程不存在", 404)
-    if not req.title.strip():
+    title = req.title.strip()
+    if not title:
         raise AppError("章节标题不能为空", 400)
-    count = db.query(Chapter).filter(Chapter.course_id == course_id).count()
+    existing = db.query(Chapter).filter(Chapter.course_id == course_id).all()
+    if any((c.title or "").strip().lower() == title.lower() for c in existing):
+        raise AppError("该课程已存在同名章节，不能重复添加", 400)
+    count = len(existing)
     order_no = req.orderNo if req.orderNo and req.orderNo > 0 else count + 1
     chapter = Chapter(id=f"ch_{uuid.uuid4().hex[:10]}", course_id=course_id,
-                      title=req.title.strip(), order_no=order_no)
+                      title=title, order_no=order_no)
     db.add(chapter)
     db.commit()
     return ok({"id": chapter.id, "courseId": chapter.course_id, "title": chapter.title, "orderNo": chapter.order_no}, "章节已创建")

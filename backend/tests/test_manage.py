@@ -31,7 +31,15 @@ def test_teacher_courses_and_audit_records(client, headers):
     assert chapter.status_code == 200
     chapters = client.get(f"/api/v1/courses/{course['id']}/chapters", headers=headers["student"]).json()["data"]
     assert chapters[0]["title"] == "第1章 测试基础"
+    duplicate_chapter = client.post(f"/api/v1/courses/{course['id']}/chapters", headers=headers["teacher"],
+                                    json={"courseId": course["id"], "title": "第1章 测试基础", "orderNo": 2})
+    assert duplicate_chapter.status_code == 400
     assert client.post("/api/v1/courses", headers=headers["student"], json={"name": "无权限"}).status_code == 403
+
+    mismatch_upload = client.post("/api/v1/resources", headers=headers["teacher"],
+                                  data={"title": "跨课程知识点资料", "chapterId": "ch_1",
+                                        "knowledgePointIds": "kp_6", "content": "线性表基础内容。"})
+    assert mismatch_upload.status_code == 400
 
     upload = client.post("/api/v1/resources", headers=headers["teacher"],
                          data={"title": "审核记录测试资源", "chapterId": "ch_1", "content": "审核记录测试正文。"})
@@ -51,6 +59,18 @@ def test_teacher_courses_and_audit_records(client, headers):
     assert ok_review.status_code == 200
     assert ok_review.json()["data"]["status"] == "approved"
     assert ok_review.json()["data"]["decision"] == "approved"
+
+    unrelated_upload = client.post("/api/v1/resources", headers=headers["teacher"],
+                                   data={"title": "天气随笔", "chapterId": "ch_1", "content": "今天天气晴朗，适合出去散步和看电影。"}).json()["data"]
+    unrelated_review = client.post(f"/api/v1/admin/resources/{unrelated_upload['id']}/ai-review", headers=headers["admin"])
+    assert unrelated_review.status_code == 200
+    assert unrelated_review.json()["data"]["status"] == "rejected"
+
+    dup_upload = client.post("/api/v1/resources", headers=headers["teacher"],
+                             data={"title": "AI 审批重复资源", "chapterId": "ch_1", "content": "线性表是有序数据元素的集合，支持插入删除和查找。"}).json()["data"]
+    dup_review = client.post(f"/api/v1/admin/resources/{dup_upload['id']}/ai-review", headers=headers["admin"])
+    assert dup_review.status_code == 200
+    assert dup_review.json()["data"]["status"] == "rejected"
 
     bad_upload = client.post("/api/v1/resources", headers=headers["teacher"],
                              data={"title": "AI 审批驳回资源", "chapterId": "ch_1", "content": "本课程可以提供代考服务，加QQ联系。"}).json()["data"]

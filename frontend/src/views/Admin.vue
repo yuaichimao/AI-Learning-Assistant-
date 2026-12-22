@@ -271,7 +271,8 @@ async function aiReview(r) {
   try {
     const data = await http.post(`/admin/resources/${r.id}/ai-review`)
     const resultText = data.status === 'approved' ? '通过' : '驳回'
-    message.value = `AI 审批：${resultText}（${data.reason}）`
+    const webText = data.webSearchUsed ? '，已联网核查' : ''
+    message.value = `AI 审批：${resultText}${webText}（${data.reason}）`
     await loadResources()
     await loadLogs()
   } catch (e) { error.value = e.message }

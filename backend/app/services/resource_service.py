@@ -50,6 +50,12 @@ def create_resource(
     if not (content or "").strip():
         raise AppError("资源正文不能为空", 400)
 
+    kp_ids = list(dict.fromkeys(knowledge_point_ids))
+    for kp_id in kp_ids:
+        kp = db.get(KnowledgePoint, kp_id)
+        if not kp or kp.course_id != chapter.course_id:
+            raise AppError("知识点不存在或不属于当前课程", 400)
+
     os.makedirs(settings.upload_dir, exist_ok=True)
     stored = f"{uuid.uuid4().hex}.{ext}"
     path = os.path.join(settings.upload_dir, stored)
@@ -71,7 +77,7 @@ def create_resource(
     )
     db.add(resource)
     db.flush()
-    for kp_id in dict.fromkeys(knowledge_point_ids):
+    for kp_id in kp_ids:
         db.add(ResourceKnowledgePoint(resource_id=resource.id, knowledge_point_id=kp_id))
     db.commit()
     db.refresh(resource)
