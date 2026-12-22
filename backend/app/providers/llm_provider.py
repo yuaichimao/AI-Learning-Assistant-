@@ -13,7 +13,7 @@ class ProviderError(Exception):
 class LLMProvider:
     name = "base"
 
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, max_tokens: int | None = None) -> str:
         raise NotImplementedError
 
 
@@ -26,7 +26,14 @@ class DeepSeekProvider(LLMProvider):
         self.model = settings.llm_model
         self.timeout = settings.llm_timeout
 
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, max_tokens: int | None = None) -> str:
+        payload = {
+            "model": self.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.3,
+        }
+        if max_tokens:
+            payload["max_tokens"] = max_tokens
         try:
             resp = httpx.post(
                 f"{self.base_url}/chat/completions",
@@ -34,11 +41,7 @@ class DeepSeekProvider(LLMProvider):
                     "Authorization": f"Bearer {self.api_key}",
                     "Content-Type": "application/json",
                 },
-                json={
-                    "model": self.model,
-                    "messages": [{"role": "user", "content": prompt}],
-                    "temperature": 0.3,
-                },
+                json=payload,
                 timeout=self.timeout,
             )
             resp.raise_for_status()
@@ -99,7 +102,7 @@ class MockProvider(LLMProvider):
             yield ("content", full[i:i + step])
             time.sleep(0.01)
 
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, max_tokens: int | None = None) -> str:
         if "知识库未覆盖" in prompt:
             return "（Mock 模式）知识库未覆盖，以下为基于通用知识的示例回答：这个问题可以从基本概念和学习方法入手分析，配置 DeepSeek API 后可获得正式回答。"
         if "网络资料：" in prompt:

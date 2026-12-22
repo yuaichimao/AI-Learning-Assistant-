@@ -234,7 +234,7 @@ def ai_review_resource(db: Session, admin: User, resource_id: str) -> dict:
                 f"本章节已有资料：\n{existing_text}\n{web_text}"
                 f"待审核资料正文：\n{content[:MAX_REVIEW_CHARS]}"
             )
-            raw = provider.generate(prompt)
+            raw = provider.generate(prompt, max_tokens=500)
             parsed = _parse_llm_result(raw)
             if not parsed:
                 raise AppError("AI 审批未返回明确结果，请人工审核", 422)

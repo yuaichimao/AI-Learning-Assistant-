@@ -581,10 +581,18 @@ def _kp_context(db: Session, kp: KnowledgePoint) -> dict:
 
 def _fallback_teaching_data(kp: KnowledgePoint, ctx: dict, mastery: int) -> dict:
     content = ctx["content"].strip()
-    paras = [p.strip() for p in re.split(r"\n+", content) if p.strip()]
+    raw_paras = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n+", content) if p.strip()]
+    skip_prefix = ("西南交通大学", "计算机与人工智能学院", "§", "（", "(", "目录", "图表")
+    skip_re = re.compile(r"^(\d{4}年\d{1,2}月|第\s*\d+\s*章)")
+    paras = [
+        p for p in raw_paras
+        if len(p) >= 25 and not p.startswith(skip_prefix) and not skip_re.match(p)
+    ]
+    if not paras:
+        paras = raw_paras
     concepts = []
     for i, para in enumerate(paras[:4], start=1):
-        concepts.append({"title": f"课程资料要点 {i}", "content": para[:280]})
+        concepts.append({"title": f"讲解要点 {i}", "content": para[:280]})
     if not concepts:
         concepts = [{"title": "基本概念", "content": f"请结合课程资料理解「{kp.name}」的定义和用途。"}]
     state = "未掌握" if mastery < 30 else ("不熟练" if mastery < 80 else "熟练")
@@ -695,29 +703,24 @@ def _llm_teaching_data(db: Session, kp: KnowledgePoint, ctx: dict, mastery: int,
         provider = qa_service._resolve_provider(db)
         if isinstance(provider, MockProvider):
             return None
-        provider.timeout = min(float(getattr(provider, "timeout", 30) or 30), 30.0)
+        provider.timeout = min(float(getattr(provider, "timeout", 25) or 25), 25.0)
         course = ctx["course"]
         chapter = ctx["chapter"]
         state = "未掌握" if mastery < 30 else ("不熟练" if mastery < 80 else "熟练")
         prompt = (
-            "你是课程教学讲解助手。请像老师讲课一样，根据课程资料为指定知识点写一份可直接放进教学页面的讲解内容，"
-            "重点是把概念讲清楚、把步骤或原理讲明白，必要时举例和指出易错点，不要只列资料清单或推荐链接。\n"
+            "你是课程教学讲解助手。请像老师讲课一样，为指定知识点写一份教学讲解，重点讲清概念、步骤或原理，"
+            "必要时举例和指出易错点，不要输出资料清单、网址或 HTML。\n"
             f"课程：{course.name if course else ''}\n章节：{chapter.title if chapter else ''}\n"
             f"知识点：{kp.name}\n难度：{kp.difficulty or 1}\n学生当前状态：{state}\n"
-            "请只输出 JSON，不要输出 HTML 或解释，格式：\n"
-            '{"objectives":["学习目标1","学习目标2","学习目标3"],'
-            '"concepts":[{"title":"概念标题","content":"用通俗语言讲解概念"}],'
-            '"keyPoints":["重点1","重点2","重点3"],'
-            '"example":{"title":"例题或代码示例标题","content":"例题题干与讲解/代码示例"},'
-            '"mistakes":["常见错误1","常见错误2"],'
-            '"summary":"本节小结",'
-            '"quiz":[{"question":"自测题","answer":"参考答案"}],'
-            '"advice":"针对当前掌握状态的学习建议"}\n'
-            "要求：概念 3-5 条，讲解要具体，能帮助学生理解和做题；示例 1 个，自测题 2-3 道；"
-            "内容围绕课程资料，不编造资料之外的事实，也不要输出任何网址。\n"
-            f"课程资料节选：\n{ctx['content'][:3500]}"
+            "只输出 JSON，格式："
+            '{"objectives":["目标"],"concepts":[{"title":"概念","content":"60字以内讲解"}],'
+            '"keyPoints":["重点"],"example":{"title":"示例","content":"例题与讲解"},'
+            '"mistakes":["常见错误"],"summary":"小结",'
+            '"quiz":[{"question":"自测题","answer":"参考答案"}],"advice":"学习建议"}\n'
+            "要求：概念 3 条，重点 3 条，常见错误 2 条，自测题 2 道，内容围绕课程资料。\n"
+            f"课程资料节选：\n{ctx['content'][:700]}"
         )
-        raw = provider.generate(prompt)
+        raw = provider.generate(prompt, max_tokens=900)
         obj = _parse_agent_json(raw)
         if not obj:
             return None
