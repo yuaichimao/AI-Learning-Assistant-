@@ -19,9 +19,23 @@ def _ensure_ai_config_columns() -> None:
             conn.execute(text("ALTER TABLE ai_config ADD COLUMN web_search_enabled BOOLEAN DEFAULT 0"))
 
 
+def _ensure_path_columns() -> None:
+    """已有数据库补充学习路径的 Agent 建议和模式列。"""
+    inspector = inspect(engine)
+    if "learning_path" not in inspector.get_table_names():
+        return
+    cols = {c["name"] for c in inspector.get_columns("learning_path")}
+    with engine.begin() as conn:
+        if "advice" not in cols:
+            conn.execute(text("ALTER TABLE learning_path ADD COLUMN advice TEXT"))
+        if "agent_mode" not in cols:
+            conn.execute(text("ALTER TABLE learning_path ADD COLUMN agent_mode VARCHAR(16) DEFAULT 'rule'"))
+
+
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
     _ensure_ai_config_columns()
+    _ensure_path_columns()
     if not get_settings().auto_seed:
         return
     db = SessionLocal()

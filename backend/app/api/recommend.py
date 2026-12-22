@@ -11,6 +11,12 @@ from app.services import recommend_service
 router = APIRouter(prefix="/api/v1/recommend", tags=["学习路径"])
 
 
+@router.get("/profile")
+def profile(courseId: str = Query(...), db: Session = Depends(get_db),
+            user: User = Depends(require_roles("student"))):
+    return ok(recommend_service.get_profile(db, user, courseId))
+
+
 @router.post("/path")
 def create_path(req: RecommendRequest, db: Session = Depends(get_db), user: User = Depends(require_roles("student"))):
     return ok(recommend_service.generate_path(db, user, req.courseId, req.goal))

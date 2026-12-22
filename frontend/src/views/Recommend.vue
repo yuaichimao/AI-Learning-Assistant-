@@ -4,11 +4,16 @@
       <div class="hero-head">
         <div>
           <h2>学习路径推荐</h2>
-          <p class="hint">先维护已掌握知识点，再填写学习目标；系统会按课程先修关系生成学习顺序和推荐理由。</p>
+          <p class="hint">先选择课程并维护章节知识点的掌握状态（未掌握 / 不熟练 / 熟练），路径推荐 Agent 会结合学习画像和学习目标生成学习路径。</p>
         </div>
         <div class="progress-box">
-          <div class="progress-text"><strong>{{ masteredCount }}</strong> / {{ knowledgePoints.length }} 已掌握</div>
+          <div class="progress-text">已熟练 <strong>{{ summary.mastered }}</strong> / {{ summary.total }} 个知识点</div>
           <div class="progress-bar"><div class="progress-fill" :style="{ width: progressPercent + '%' }"></div></div>
+          <div class="state-counts">
+            <span class="mini-state todo">未掌握 {{ summary.todo }}</span>
+            <span class="mini-state review">不熟练 {{ summary.review }}</span>
+            <span class="mini-state mastered">熟练 {{ summary.mastered }}</span>
+          </div>
         </div>
       </div>
 
@@ -24,7 +29,7 @@
           <input v-model="goal" :placeholder="goalPlaceholder" @keyup.enter="generate" />
         </div>
         <button class="primary generate-btn" @click="generate" :disabled="generating || !courseId">
-          {{ generating ? '生成中…' : '生成学习路径' }}
+          {{ generating ? 'Agent 生成中…' : '让路径推荐 Agent 生成' }}
         </button>
       </div>
       <p class="msg">{{ error }}</p>
@@ -34,21 +39,29 @@
       <div class="section-head">
         <div>
           <h3>学习画像</h3>
-          <p class="hint">点击知识点卡片循环切换「未学习 → 学习中 → 已掌握」，生成路径时会跳过已掌握内容，学习中内容会提示复习。</p>
+          <p class="hint">按章节查看知识点，点击卡片循环切换「未掌握 → 不熟练 → 熟练」；Agent 会跳过熟练内容，对不熟练内容安排复习。</p>
         </div>
-        <span class="tag gray">共 {{ knowledgePoints.length }} 个知识点</span>
+        <span class="tag gray">{{ profile.chapters.length }} 章 · {{ knowledgePoints.length }} 个知识点</span>
       </div>
-      <div v-if="!knowledgePoints.length" class="empty-mini">该课程暂无知识点</div>
-      <div v-else class="kp-grid">
-        <div v-for="(k, idx) in knowledgePoints" :key="k.id" class="kp-card"
-             :class="{ mastered: (masteryMap[k.id] || 0) >= 80, review: (masteryMap[k.id] || 0) >= 30 && (masteryMap[k.id] || 0) < 80 }"
-             @click="cycleMastery(k)">
-          <div class="kp-status">{{ (masteryMap[k.id] || 0) >= 80 ? '✓' : ((masteryMap[k.id] || 0) >= 30 ? '…' : idx + 1) }}</div>
-          <div class="kp-info">
-            <div class="kp-name">{{ k.name }}</div>
-            <div class="kp-meta">难度 {{ k.difficulty }} · {{ masteryText(masteryMap[k.id] || 0) }}</div>
+      <div v-if="!profile.chapters.length" class="empty-mini">该课程暂无章节和知识点</div>
+      <div v-else class="chapter-list">
+        <section v-for="ch in profile.chapters" :key="ch.chapterId" class="chapter-block">
+          <div class="chapter-head">
+            <strong>{{ ch.chapterTitle }}</strong>
+            <span class="hint">{{ ch.knowledgePoints.length }} 个知识点</span>
           </div>
-        </div>
+          <div v-if="!ch.knowledgePoints.length" class="empty-mini">本章暂无知识点</div>
+          <div v-else class="kp-grid">
+            <div v-for="(k, idx) in ch.knowledgePoints" :key="k.id" class="kp-card"
+                 :class="stateClass(k)" @click="cycleMastery(k)">
+              <div class="kp-status">{{ stateIcon(k, idx) }}</div>
+              <div class="kp-info">
+                <div class="kp-name">{{ k.name }}</div>
+                <div class="kp-meta">难度 {{ k.difficulty }} · {{ masteryText(masteryValue(k)) }}</div>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
     </section>
 
@@ -59,30 +72,38 @@
           <p class="hint" v-if="path">学习目标：{{ path.goal || '未填写，按课程先修顺序推荐' }}</p>
         </div>
         <div class="head-tags" v-if="path">
-          <span v-if="path.goalMatched" class="tag green">目标导向</span>
-          <span v-if="path.coldStart" class="tag gray">冷启动</span>
+          <span class="tag green">路径推荐 Agent</span>
+          <span v-if="path.agentMode === 'rule'" class="tag gray">规则模式</span>
+          <span v-if="path.goalMatched" class="tag">目标导向</span>
+          <span v-if="path.coldStart" class="tag gray">初始推荐</span>
           <span class="tag" :class="statusClass(path.status)">状态：{{ statusText[path.status] || path.status }}</span>
         </div>
+      </div>
+
+      <div v-if="path && path.advice" class="agent-advice">
+        <div class="agent-advice-title">路径推荐 Agent 建议</div>
+        <p>{{ path.advice }}</p>
+        <span v-if="path.agentMode === 'rule'" class="hint">当前未连接真实大模型，使用规则规划；在管理端配置 DeepSeek 后会由大模型生成排序和理由。</span>
       </div>
 
       <div v-if="path && path.items && path.items.length" class="path-summary">
         <div class="summary-item"><strong>{{ path.summary ? path.summary.totalSteps : path.items.length }}</strong><span>学习步骤</span></div>
         <div class="summary-item"><strong>{{ path.summary ? path.summary.estimatedMinutes : 0 }} 分钟</strong><span>预计总时长</span></div>
-        <div class="summary-item"><strong>{{ path.summary ? path.summary.skippedMastered : 0 }}</strong><span>已跳过已掌握</span></div>
-        <div class="summary-item"><strong>{{ path.goalMatched ? '按目标裁剪' : '全课程路径' }}</strong><span>推荐策略</span></div>
+        <div class="summary-item"><strong>{{ path.summary ? path.summary.reviewSteps : 0 }} / {{ path.summary ? path.summary.newSteps : 0 }}</strong><span>不熟练 / 未掌握</span></div>
+        <div class="summary-item"><strong>{{ path.summary ? path.summary.skippedMastered : 0 }}</strong><span>已跳过熟练</span></div>
       </div>
 
       <div v-if="!path" class="empty-path">
-        <div class="empty-badge">路径</div>
+        <div class="empty-badge">Agent</div>
         <strong>还没有生成学习路径</strong>
-        <span>确认上方学习画像后，点击“生成学习路径”，系统会给出按先修关系排序的学习步骤和理由。</span>
+        <span>先确认上方章节知识点的掌握状态，再点击“让路径推荐 Agent 生成”，系统会结合画像给出学习顺序、理由和时间安排。</span>
       </div>
 
       <template v-else>
         <div v-if="!path.items || !path.items.length" class="empty-path">
           <div class="empty-badge">完成</div>
-          <strong>当前课程知识点都已标记为已掌握</strong>
-          <span>取消部分知识点的已掌握状态后，可以重新生成学习路径。</span>
+          <strong>当前课程知识点都已达到熟练状态</strong>
+          <span>将部分知识点调整为未掌握或不熟练后，可以重新生成学习路径。</span>
         </div>
 
         <div v-else class="timeline">
@@ -95,15 +116,17 @@
               <div class="step-main">
                 <div class="step-title-row">
                   <span class="step-title">{{ item.knowledgePointName }}</span>
+                  <span v-if="item.chapterName" class="tag gray">{{ item.chapterName }}</span>
                   <span class="tag gray">难度 {{ item.difficulty || 1 }}</span>
                   <span class="tag gray">约 {{ item.estimatedMinutes || 30 }} 分钟</span>
-                  <span v-if="item.masteryStatus === 'review'" class="tag">复习巩固</span>
+                  <span v-if="item.priority" class="tag" :class="item.priority === '重点突破' ? 'green' : ''">{{ item.priority }}</span>
+                  <span v-if="item.masteryStatus === 'review'" class="tag">不熟练复习</span>
                 </div>
                 <div class="step-reason">{{ item.reason }}</div>
                 <div v-if="item.resources && item.resources.length" class="step-res">资料：{{ item.resources.join('、') }}</div>
               </div>
               <button class="ghost small" @click="cycleMasteryById(item.knowledgePointId)">
-                {{ masteryText(masteryMap[item.knowledgePointId] || 0) }}
+                {{ masteryText(masteryMap[item.knowledgePointId] ?? item.mastery ?? 0) }}
               </button>
             </div>
           </div>
@@ -129,17 +152,35 @@ import http from '../api/http'
 const courses = ref([])
 const courseId = ref('')
 const goal = ref('')
-const knowledgePoints = ref([])
+const profile = ref({ chapters: [], summary: { total: 0, todo: 0, review: 0, mastered: 0 } })
 const masteryMap = ref({})
 const path = ref(null)
 const error = ref('')
 const generating = ref(false)
 const statusText = { draft: '草稿', generating: '生成中', generated: '已生成', favorited: '已收藏', adopted: '已采纳', abandoned: '已废弃' }
 
-const masteredCount = computed(() => knowledgePoints.value.filter(k => (masteryMap.value[k.id] || 0) >= 80).length)
-const progressPercent = computed(() => knowledgePoints.value.length ? Math.round(masteredCount.value / knowledgePoints.value.length * 100) : 0)
+const knowledgePoints = computed(() =>
+  (profile.value.chapters || []).flatMap(ch => ch.knowledgePoints || [])
+)
+
+const summary = computed(() => {
+  const result = { total: 0, todo: 0, review: 0, mastered: 0 }
+  for (const k of knowledgePoints.value) {
+    const m = masteryMap.value[k.id] ?? k.mastery ?? 0
+    result.total += 1
+    if (m >= 80) result.mastered += 1
+    else if (m >= 30) result.review += 1
+    else result.todo += 1
+  }
+  return result
+})
+
+const progressPercent = computed(() =>
+  summary.value.total ? Math.round(summary.value.mastered / summary.value.total * 100) : 0
+)
+
 const goalPlaceholder = computed(() => {
-  const first = knowledgePoints.value[0]
+  const first = knowledgePoints.value.find(k => k.name && !k.name.includes('课程说明'))
   return first ? `例如：掌握${first.name}，准备考试` : '例如：系统掌握课程重点'
 })
 
@@ -147,16 +188,39 @@ function statusClass(status) {
   return { generated: '', favorited: 'gray', adopted: 'green', abandoned: 'red' }[status] || 'gray'
 }
 
+function masteryValue(k) {
+  return masteryMap.value[k.id] ?? k.mastery ?? 0
+}
+
+function masteryText(value) {
+  if (value >= 80) return '熟练'
+  if (value >= 30) return '不熟练'
+  return '未掌握'
+}
+
+function stateClass(k) {
+  const m = masteryValue(k)
+  if (m >= 80) return 'mastered'
+  if (m >= 30) return 'review'
+  return ''
+}
+
+function stateIcon(k, idx) {
+  const m = masteryValue(k)
+  if (m >= 80) return '✓'
+  if (m >= 30) return '…'
+  return idx + 1
+}
+
 async function loadProfile() {
   if (!courseId.value) return
   try {
-    const [kps, records] = await Promise.all([
-      http.get(`/courses/${courseId.value}/knowledge-points`),
-      http.get('/recommend/records', { params: { courseId: courseId.value } }),
-    ])
-    knowledgePoints.value = kps || []
+    const data = await http.get('/recommend/profile', { params: { courseId: courseId.value } })
+    profile.value = data || { chapters: [], summary: { total: 0, todo: 0, review: 0, mastered: 0 } }
     const map = {}
-    for (const r of records || []) map[r.knowledgePointId] = r.mastery
+    for (const ch of profile.value.chapters || []) {
+      for (const k of ch.knowledgePoints || []) map[k.id] = k.mastery || 0
+    }
     masteryMap.value = map
   } catch (e) { error.value = e.message }
 }
@@ -172,14 +236,8 @@ async function onCourseChange() {
   } catch (e) { /* 无历史路径时忽略 */ }
 }
 
-function masteryText(value) {
-  if (value >= 80) return '已掌握'
-  if (value >= 30) return '学习中'
-  return '未学习'
-}
-
 async function cycleMastery(k) {
-  const current = masteryMap.value[k.id] || 0
+  const current = masteryValue(k)
   const mastery = current >= 80 ? 0 : (current >= 30 ? 90 : 50)
   try {
     await http.post('/recommend/records', { knowledgePointId: k.id, mastery })
@@ -227,23 +285,32 @@ onMounted(async () => {
 .hero-card { padding: 20px 24px 16px; }
 .hero-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; flex-wrap: wrap; }
 .hero-head h2 { margin: 0 0 6px; }
-.progress-box { width: 220px; background: #f7fafc; border: 1px solid #e5edf5; border-radius: 10px; padding: 10px 12px; }
+.progress-box { width: 260px; background: #f7fafc; border: 1px solid #e5edf5; border-radius: 10px; padding: 10px 12px; }
 .progress-text { font-size: 13px; color: #475569; margin-bottom: 7px; }
 .progress-text strong { font-size: 18px; color: #1f4e79; }
 .progress-bar { height: 7px; background: #e2eaf2; border-radius: 99px; overflow: hidden; }
 .progress-fill { height: 100%; background: linear-gradient(90deg, #2f6ea3, #49a078); border-radius: 99px; transition: width .25s; }
+.state-counts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.mini-state { font-size: 11px; padding: 2px 7px; border-radius: 10px; background: #eef2f6; color: #64748b; }
+.mini-state.todo { background: #eef2f6; color: #64748b; }
+.mini-state.review { background: #fff5df; color: #a06b00; }
+.mini-state.mastered { background: #e8f7ee; color: #1e8449; }
 .toolbar { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid #eef2f6; }
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field.grow { flex: 1; min-width: 240px; }
 .field-label { font-size: 12px; color: #64748b; }
 .field select, .field input { height: 40px; }
-.generate-btn { height: 40px; padding: 0 24px; }
+.generate-btn { height: 40px; padding: 0 22px; }
 .profile-card, .result-card { padding: 18px 24px 22px; }
 .section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
 .section-head h3 { margin: 0 0 5px; font-size: 17px; }
-.head-tags { display: flex; gap: 6px; flex-wrap: wrap; }
-.kp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
-.kp-card { display: flex; align-items: center; gap: 10px; border: 1px solid #e2ecf5; background: #fbfdff; border-radius: 10px; padding: 11px 12px; cursor: pointer; transition: all .15s; }
+.head-tags { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.chapter-list { display: flex; flex-direction: column; gap: 12px; }
+.chapter-block { border: 1px solid #e6eef6; border-radius: 10px; padding: 12px 14px; background: #fcfdff; }
+.chapter-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.chapter-head strong { font-size: 14px; color: #1f4e79; }
+.kp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.kp-card { display: flex; align-items: center; gap: 10px; border: 1px solid #e2ecf5; background: #fff; border-radius: 10px; padding: 11px 12px; cursor: pointer; transition: all .15s; }
 .kp-card:hover { border-color: #9fc0dc; background: #f5faff; }
 .kp-card.mastered { border-color: #b7e1c4; background: #f2fbf5; }
 .kp-status { width: 26px; height: 26px; min-width: 26px; border-radius: 50%; background: #e8f1fb; color: #1f4e79; font-size: 12px; font-weight: bold; display: flex; align-items: center; justify-content: center; }
@@ -254,29 +321,34 @@ onMounted(async () => {
 .kp-card.review { border-color: #f0d7a0; background: #fffaf0; }
 .kp-card.review .kp-status { background: #d9a441; color: #fff; }
 .kp-card.review .kp-meta { color: #a06b00; }
+.agent-advice { background: #eef6fd; border: 1px solid #cfe1f2; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+.agent-advice-title { font-size: 13px; font-weight: bold; color: #1f4e79; margin-bottom: 5px; }
+.agent-advice p { margin: 0; font-size: 13px; line-height: 1.7; color: #334155; }
+.agent-advice .hint { display: block; margin-top: 5px; font-size: 11px; }
 .path-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
 .summary-item { background: #f7fafc; border: 1px solid #e5edf5; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .summary-item strong { font-size: 15px; color: #1f4e79; }
 .summary-item span { font-size: 11px; color: #7b8a9b; }
-.step-title-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.step-res { font-size: 12px; color: #8a98a8; margin-top: 4px; }
-.empty-mini { color: #8a98a8; font-size: 13px; padding: 8px 0; }
-.empty-path { text-align: center; padding: 34px 12px 26px; color: #64748b; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.empty-path { text-align: center; color: #8a98a8; padding: 34px 12px; display: flex; flex-direction: column; align-items: center; gap: 7px; }
+.empty-badge { width: 46px; height: 46px; border-radius: 14px; background: #eef5fc; color: #1f4e79; font-weight: bold; display: flex; align-items: center; justify-content: center; font-size: 13px; }
 .empty-path strong { color: #334155; font-size: 15px; }
-.empty-path span { font-size: 13px; max-width: 460px; line-height: 1.6; }
-.empty-badge { width: 52px; height: 52px; line-height: 52px; border-radius: 16px; background: #edf4fa; color: #1f4e79; font-weight: bold; font-size: 13px; margin-bottom: 4px; }
-.timeline { display: flex; flex-direction: column; }
+.empty-path span { font-size: 13px; max-width: 520px; line-height: 1.7; }
+.empty-mini { font-size: 13px; color: #94a3b8; padding: 8px 2px; }
+.timeline { display: flex; flex-direction: column; gap: 12px; }
 .step { display: flex; gap: 12px; }
-.step-rail { display: flex; flex-direction: column; align-items: center; width: 28px; flex-shrink: 0; }
-.step-dot { width: 28px; height: 28px; line-height: 28px; text-align: center; border-radius: 50%; background: #1f4e79; color: #fff; font-size: 12px; font-weight: bold; }
-.step-connector { flex: 1; width: 2px; background: #d9e6f2; margin: 4px 0; min-height: 16px; }
-.step-card { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid #e2ecf5; background: #fbfdff; border-radius: 10px; padding: 11px 14px; margin-bottom: 10px; }
-.step-title { font-size: 14px; font-weight: 600; color: #1f2937; }
-.step-reason { font-size: 12px; color: #64748b; margin-top: 4px; }
-.path-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid #eef2f6; margin-top: 4px; }
-@media (max-width: 700px) {
+.step-rail { display: flex; flex-direction: column; align-items: center; width: 30px; flex-shrink: 0; }
+.step-dot { width: 28px; height: 28px; border-radius: 50%; background: #1f4e79; color: #fff; font-size: 12px; font-weight: bold; display: flex; align-items: center; justify-content: center; }
+.step-connector { width: 2px; flex: 1; background: #dbe7f2; margin-top: 5px; }
+.step-card { flex: 1; min-width: 0; border: 1px solid #e5edf5; border-radius: 10px; padding: 11px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #fff; }
+.step-main { min-width: 0; }
+.step-title-row { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.step-title { font-size: 15px; font-weight: bold; }
+.step-reason { font-size: 13px; color: #475569; line-height: 1.6; }
+.step-res { font-size: 12px; color: #8a98a8; margin-top: 5px; line-height: 1.5; }
+.path-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 18px; padding-top: 14px; border-top: 1px solid #eef2f6; }
+@media (max-width: 760px) {
   .progress-box { width: 100%; }
-  .step-card { align-items: flex-start; flex-direction: column; }
-  .section-head { flex-direction: column; }
+  .path-summary { grid-template-columns: repeat(2, 1fr); }
+  .step-card { flex-direction: column; align-items: flex-start; }
 }
 </style>

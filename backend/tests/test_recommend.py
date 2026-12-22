@@ -9,17 +9,20 @@ def _create_path(client, headers, course_id="CS101", goal=""):
     return resp.json()["data"]
 
 
-def test_cold_start_path_respects_prerequisites(client, headers):
+def test_initial_path_respects_prerequisites(client, headers):
     data = _create_path(client, headers)
     assert data["status"] == "generated"
     assert data["coldStart"] is True
+    assert data["agentMode"] == "rule"
+    assert data["advice"]
     ids = [item["knowledgePointId"] for item in data["items"]]
     assert set(ids) == {"kp_1", "kp_2", "kp_3", "kp_4", "kp_5"}
     assert ids.index("kp_1") < ids.index("kp_2")
     assert ids.index("kp_1") < ids.index("kp_3")
     assert ids.index("kp_3") < ids.index("kp_4")
     assert ids.index("kp_1") < ids.index("kp_5")
-    assert all("冷启动" in item["reason"] for item in data["items"])
+    assert all("冷启动" not in item["reason"] for item in data["items"])
+    assert all(item["chapterName"] for item in data["items"])
 
 
 def test_mastered_points_filtered_and_reason_mentions_prerequisite(client, headers):
@@ -96,6 +99,13 @@ def test_learning_profile_records(client, headers):
     bad = client.post("/api/v1/recommend/records", headers=headers["student"],
                       json={"knowledgePointId": "kp_missing", "mastery": 80})
     assert bad.status_code == 404
+    profile = client.get("/api/v1/recommend/profile?courseId=CS101", headers=headers["student"]).json()["data"]
+    assert len(profile["chapters"]) == 5
+    first_kp = profile["chapters"][0]["knowledgePoints"][0]
+    assert first_kp["name"] == "线性表"
+    assert first_kp["masteryStatus"] == "mastered"
+    assert first_kp["statusText"] == "熟练"
+    assert profile["summary"]["mastered"] == 1
 
 
 def test_goal_targeted_path_keeps_prerequisite_chain(client, headers):
@@ -118,4 +128,5 @@ def test_partial_mastery_marked_for_review(client, headers):
     item = next(i for i in data["items"] if i["knowledgePointId"] == "kp_2")
     assert item["mastery"] == 50
     assert item["masteryStatus"] == "review"
-    assert "部分掌握" in item["reason"]
+    assert item["statusText"] == "不熟练"
+    assert "不熟练" in item["reason"]

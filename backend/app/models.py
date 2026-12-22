@@ -138,6 +138,8 @@ class LearningPath(Base):
     course_id = Column(String(32), ForeignKey("course.id"), nullable=False)
     goal = Column(String(200), default="")
     status = Column(String(16), default="draft")
+    advice = Column(Text, default="")
+    agent_mode = Column(String(16), default="rule")
     created_at = Column(DateTime, default=now)
 
 
