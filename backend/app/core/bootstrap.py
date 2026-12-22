@@ -103,11 +103,24 @@ def _ensure_resource_columns() -> None:
         finally:
             raw.close()
 
+def _ensure_ai_call_log_columns() -> None:
+    """已有数据库为 AI 调用日志补充来源 Agent 列。"""
+    inspector = inspect(engine)
+    if "ai_call_log" not in inspector.get_table_names():
+        return
+    cols = {c["name"] for c in inspector.get_columns("ai_call_log")}
+    with engine.begin() as conn:
+        if "agent" not in cols:
+            conn.execute(text("ALTER TABLE ai_call_log ADD COLUMN agent VARCHAR(32) DEFAULT 'chat'"))
+        conn.execute(text("UPDATE ai_call_log SET agent='chat' WHERE agent IS NULL OR agent=''"))
+
+
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
     _ensure_ai_config_columns()
     _ensure_path_columns()
     _ensure_resource_columns()
+    _ensure_ai_call_log_columns()
     if not get_settings().auto_seed:
         return
     db = SessionLocal()

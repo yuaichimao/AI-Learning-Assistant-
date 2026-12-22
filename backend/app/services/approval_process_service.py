@@ -1,5 +1,6 @@
 import json
 import re
+import time
 
 import httpx
 from sqlalchemy.orm import Session
@@ -15,6 +16,7 @@ from app.models import (
 )
 from app.providers import MockProvider, ProviderError
 from app.services import qa_service, resource_service
+from app.services.ai_log_service import log_ai_call
 from app.services.compliance import FORBIDDEN_WORDS, INJECTION_PATTERNS
 from app.services.document_processor import DocumentProcessError, clean_text, extract_file_text
 from app.services.retrieval_service import STOP_TOKENS, tokenize
@@ -289,8 +291,15 @@ def ai_review_resource(db: Session, admin: User, resource_id: str) -> dict:
                 f"同范围已有资料：\n{existing_text}\n{web_text}"
                 f"待审批与处理资料正文：\n{content[:MAX_REVIEW_CHARS]}"
             )
-            raw = provider.generate(prompt, max_tokens=500)
+            started = time.perf_counter()
+            try:
+                raw = provider.generate(prompt, max_tokens=500)
+            except ProviderError as exc:
+                log_ai_call(db, admin.id, "approval", "approval_review", provider, started, "error", str(exc))
+                raise
             parsed = _parse_llm_result(raw)
+            log_ai_call(db, admin.id, "approval", "approval_review", provider, started,
+                        "ok" if parsed else "error", "" if parsed else "模型返回格式无法解析")
             if not parsed:
                 raise AppError("AI 审批与处理未返回明确结果，请人工审核", 422)
             decision, reason = parsed

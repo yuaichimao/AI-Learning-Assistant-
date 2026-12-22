@@ -7,6 +7,7 @@ from app.core.errors import AppError, ok
 from app.models import AICallLog, AIConfig, AuditRecord, User
 from app.schemas import AIConfigRequest, AuditRequest, UserStatusRequest
 from app.services import approval_process_service, resource_service
+from app.services.ai_log_service import AGENT_TEXT, SCENE_TEXT, agent_text
 
 router = APIRouter(prefix="/api/v1/admin", tags=["系统管理"])
 
@@ -78,20 +79,31 @@ def admin_resources(db: Session = Depends(get_db), user: User = Depends(require_
 
 @router.get("/call-logs")
 def call_logs(db: Session = Depends(get_db), user: User = Depends(require_roles("admin"))):
+    role_text = {"student": "学生", "teacher": "教师", "admin": "管理员"}
     rows = db.query(AICallLog).order_by(AICallLog.created_at.desc()).limit(50).all()
-    return ok([
-        {
+    data = []
+    for r in rows:
+        account = db.get(User, r.user_id) if r.user_id else None
+        agent = r.agent or "chat"
+        data.append({
             "id": r.id,
+            "userId": r.user_id or "",
+            "username": account.username if account else "",
+            "userName": (account.name or account.username) if account else "系统/未知用户",
+            "userRole": account.role if account else "",
+            "userRoleText": role_text.get(account.role, "") if account else "",
+            "agent": agent,
+            "agentText": agent_text(agent),
             "scene": r.scene,
+            "sceneText": SCENE_TEXT.get(r.scene, r.scene),
             "provider": r.provider,
             "model": r.model,
             "latencyMs": r.latency_ms,
             "status": r.status,
             "error": r.error,
             "createdAt": r.created_at.isoformat() if r.created_at else "",
-        }
-        for r in rows
-    ])
+        })
+    return ok(data)
 
 
 @router.post("/resources/{resource_id}/ai-review")

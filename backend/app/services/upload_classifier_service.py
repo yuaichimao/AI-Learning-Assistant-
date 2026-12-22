@@ -1,5 +1,6 @@
 """审批与处理 Agent 的上传预分类：自动判断文件所属课程、章节、资料分类和知识点。"""
 import re
+import time
 from collections import defaultdict
 
 from sqlalchemy.orm import Session
@@ -8,6 +9,7 @@ from app.core.errors import AppError
 from app.models import Chapter, Course, CourseResource, KnowledgePoint, User
 from app.providers import MockProvider, ProviderError
 from app.services import qa_service, resource_service
+from app.services.ai_log_service import log_ai_call
 from app.services.document_processor import process_file
 from app.services.recommend_service import _course_structure, _parse_agent_json
 from app.services.retrieval_service import STOP_TOKENS, tokenize
@@ -133,7 +135,7 @@ def _rule_assign(item: dict, courses, chapters, kps, kp_chapter, resources) -> d
         "scope": "chapter",
     }
 
-def _llm_assign(db: Session, items: list[dict], courses, chapters, kps) -> dict[int, dict]:
+def _llm_assign(db: Session, items: list[dict], courses, chapters, kps, user_id: str = "") -> dict[int, dict]:
     provider = qa_service._resolve_provider(db)
     if isinstance(provider, MockProvider):
         return {}
@@ -157,12 +159,17 @@ def _llm_assign(db: Session, items: list[dict], courses, chapters, kps) -> dict[
         '只输出 JSON：{"items":[{"index":0,"courseId":"课程ID","chapterId":"章节ID或空字符串","category":"exercise",'
         '"knowledgePointIds":["知识点ID"],"title":"资料标题"}]}'
     )
+    started = time.perf_counter()
     try:
         raw = provider.generate(prompt, max_tokens=1200)
-        obj = _parse_agent_json(raw)
-    except (ProviderError, AppError, Exception):
+    except Exception as exc:
+        log_ai_call(db, user_id, "approval", "upload_classify", provider, started, "error", str(exc))
         return {}
-    if not isinstance(obj, dict) or not isinstance(obj.get("items"), list):
+    obj = _parse_agent_json(raw)
+    valid = isinstance(obj, dict) and isinstance(obj.get("items"), list)
+    log_ai_call(db, user_id, "approval", "upload_classify", provider, started,
+                "ok" if valid else "error", "" if valid else "模型返回格式无法解析")
+    if not valid:
         return {}
     result = {}
     for row in obj["items"]:
@@ -192,7 +199,7 @@ def classify_and_create_uploads(db: Session, teacher: User, files: list[dict]):
         except Exception:
             content = ""
         items.append({"filename": filename, "data": data, "content": content})
-    llm_rows = _llm_assign(db, items, courses, chapters, kps)
+    llm_rows = _llm_assign(db, items, courses, chapters, kps, teacher.id)
     chapter_map = {ch.id: ch for ch in chapters}
     kp_map = {kp.id: kp for kp in kps}
     created = []

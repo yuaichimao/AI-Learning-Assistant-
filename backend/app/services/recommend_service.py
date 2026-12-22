@@ -1,6 +1,7 @@
 import html
 import json
 import math
+import time
 import httpx
 import re
 import uuid
@@ -22,6 +23,7 @@ from app.models import (
     User,
 )
 from app.providers import MockProvider, ProviderError
+from app.services.ai_log_service import log_ai_call
 
 MASTERY_THRESHOLD = 80
 REVIEW_THRESHOLD = 30
@@ -210,7 +212,8 @@ def _parse_agent_json(text: str) -> dict | None:
 
 
 def _agent_plan(db: Session, course: Course, selected_titles: list[str], candidates: list[KnowledgePoint],
-                mastery: dict, kp_chapter: dict, chapters: dict, default_items: list[dict]) -> tuple[list[KnowledgePoint], dict, str, str]:
+                mastery: dict, kp_chapter: dict, chapters: dict, default_items: list[dict],
+                user_id: str = "") -> tuple[list[KnowledgePoint], dict, str, str]:
     """真实模型下由路径推荐 Agent 调整顺序、理由和建议；Mock 或失败时返回规则结果。"""
     if not candidates:
         return [], {}, _default_advice(selected_titles, default_items, 0), "rule"
@@ -243,8 +246,16 @@ def _agent_plan(db: Session, course: Course, selected_titles: list[str], candida
             "4. 每个知识点给出一句个性化理由，并给出整条路径的学习建议。\n"
             '只输出 JSON：{"advice":"总体建议","items":[{"knowledgePointId":"kp_1","reason":"理由"}]}'
         )
-        raw = provider.generate(prompt)
+        started = time.perf_counter()
+        try:
+            raw = provider.generate(prompt)
+        except Exception as exc:
+            log_ai_call(db, user_id, "path", "path_plan", provider, started, "error", str(exc))
+            raise
         obj = _parse_agent_json(raw)
+        log_ai_call(db, user_id, "path", "path_plan", provider, started,
+                    "ok" if obj and isinstance(obj.get("items"), list) else "error",
+                    "" if obj and isinstance(obj.get("items"), list) else "模型返回格式无法解析")
         if not obj or not isinstance(obj.get("items"), list):
             return default_points, default_reasons, default_advice, "rule"
         valid_ids = {p.id for p in candidates}
@@ -495,7 +506,7 @@ def generate_path(db: Session, user, course_id: str, chapter_ids: list[str] | No
             })
 
         agent_points, agent_reasons, advice, agent_mode = _agent_plan(
-            db, course, selected_titles, candidates, mastery, kp_chapter, chapter_map, default_items
+            db, course, selected_titles, candidates, mastery, kp_chapter, chapter_map, default_items, user.id
         )
 
         items = []
@@ -701,7 +712,7 @@ def _normalize_teaching_data(obj, fallback: dict) -> dict:
 
 
 def _llm_teaching_data(db: Session, kp: KnowledgePoint, ctx: dict, mastery: int,
-                       fallback: dict) -> dict | None:
+                       fallback: dict, user_id: str = "") -> dict | None:
     try:
         from app.services import qa_service
         provider = qa_service._resolve_provider(db)
@@ -724,8 +735,15 @@ def _llm_teaching_data(db: Session, kp: KnowledgePoint, ctx: dict, mastery: int,
             "要求：概念 3 条，重点 3 条，常见错误 2 条，自测题 2 道，内容围绕课程资料。\n"
             f"课程资料节选：\n{ctx['content'][:700]}"
         )
-        raw = provider.generate(prompt, max_tokens=900)
+        started = time.perf_counter()
+        try:
+            raw = provider.generate(prompt, max_tokens=900)
+        except Exception as exc:
+            log_ai_call(db, user_id, "path", "teaching_html", provider, started, "error", str(exc))
+            raise
         obj = _parse_agent_json(raw)
+        log_ai_call(db, user_id, "path", "teaching_html", provider, started,
+                    "ok" if obj else "error", "" if obj else "模型返回格式无法解析")
         if not obj:
             return None
         return _normalize_teaching_data(obj, fallback)
@@ -891,7 +909,7 @@ def generate_teaching_html(db: Session, user: User, kp_id: str) -> dict:
         cache_key = None
     ctx = _kp_context(db, kp)
     fallback = _fallback_teaching_data(kp, ctx, mastery)
-    data = _llm_teaching_data(db, kp, ctx, mastery, fallback)
+    data = _llm_teaching_data(db, kp, ctx, mastery, fallback, user.id)
     mode = "llm" if data is not None else "template"
     if data is None:
         data = fallback
@@ -1085,7 +1103,8 @@ def _normalize_chapter_teaching_data(obj, chapter: Chapter, points: list[Knowled
 
 
 def _llm_chapter_teaching_data(db: Session, chapter: Chapter, points: list[KnowledgePoint],
-                               mastery: dict[str, int], ctx: dict, fallback: dict) -> dict | None:
+                               mastery: dict[str, int], ctx: dict, fallback: dict,
+                               user_id: str = "") -> dict | None:
     try:
         from app.services import qa_service
         provider = qa_service._resolve_provider(db)
@@ -1111,8 +1130,15 @@ def _llm_chapter_teaching_data(db: Session, chapter: Chapter, points: list[Knowl
             "本章目标 3 条、知识结构 3-5 条、自测题 2 道；内容只依据课程资料。\n"
             f"课程资料节选：\n{ctx['content'][:1200]}"
         )
-        raw = provider.generate(prompt, max_tokens=2400)
+        started = time.perf_counter()
+        try:
+            raw = provider.generate(prompt, max_tokens=2400)
+        except Exception as exc:
+            log_ai_call(db, user_id, "path", "chapter_teaching_html", provider, started, "error", str(exc))
+            raise
         obj = _parse_agent_json(raw)
+        log_ai_call(db, user_id, "path", "chapter_teaching_html", provider, started,
+                    "ok" if obj else "error", "" if obj else "模型返回格式无法解析")
         if not obj:
             return None
         return _normalize_chapter_teaching_data(obj, chapter, points, mastery, fallback)
@@ -1294,7 +1320,7 @@ def generate_chapter_teaching_html(db: Session, user: User, chapter_id: str) -> 
         cache_key = None
     ctx = _chapter_context(db, chapter)
     fallback = _fallback_chapter_teaching_data(chapter, points, mastery, ctx)
-    data = _llm_chapter_teaching_data(db, chapter, points, mastery, ctx, fallback)
+    data = _llm_chapter_teaching_data(db, chapter, points, mastery, ctx, fallback, user.id)
     mode = "llm" if data is not None else "template"
     if data is None:
         data = fallback

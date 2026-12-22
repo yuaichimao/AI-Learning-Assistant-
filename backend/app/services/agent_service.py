@@ -113,6 +113,7 @@ class AgentService:
         self.db.add(AICallLog(
             id=f"l_{uuid.uuid4().hex[:10]}",
             user_id=self.user.id,
+            agent="chat",
             scene=intent,
             provider=provider.name,
             model=getattr(provider, "model", "mock"),

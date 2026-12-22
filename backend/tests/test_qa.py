@@ -126,6 +126,7 @@ def test_llm_failure_returns_503_and_logs(client, headers, monkeypatch):
     try:
         log = db.query(AICallLog).order_by(AICallLog.created_at.desc()).first()
         assert log.status == "error"
+        assert log.agent == "chat"
         assert "timeout" in log.error
     finally:
         db.close()

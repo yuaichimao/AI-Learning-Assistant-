@@ -234,6 +234,7 @@ class AICallLog(Base):
     __tablename__ = "ai_call_log"
     id = Column(String(32), primary_key=True)
     user_id = Column(String(32), ForeignKey("user.id"), nullable=True)
+    agent = Column(String(32), default="chat", server_default="chat")
     scene = Column(String(32), default="qa")
     provider = Column(String(32), default="mock")
     model = Column(String(64), default="")

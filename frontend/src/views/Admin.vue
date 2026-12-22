@@ -171,6 +171,9 @@
       <h3 style="margin-top:0">最近 AI 调用</h3>
       <div v-if="!logs.length" class="hint">暂无调用记录</div>
       <div v-for="log in logs" :key="log.id" class="item log-row">
+        <span class="tag">{{ log.agentText || log.agent }}</span>
+        <span class="tag gray">{{ log.userName || log.username || '未知用户' }}{{ log.userRoleText ? ' · ' + log.userRoleText : '' }}</span>
+        <span class="tag gray">{{ log.sceneText || log.scene }}</span>
         <span>{{ log.provider }} / {{ log.model }}</span>
         <span class="tag" :class="log.status === 'ok' ? 'green' : 'red'">{{ log.status }}</span>
         <span>{{ log.latencyMs }} ms</span>

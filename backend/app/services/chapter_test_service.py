@@ -2,6 +2,7 @@
 import html
 import json
 import re
+import time
 import uuid
 
 import httpx
@@ -12,6 +13,7 @@ from app.core.errors import AppError
 from app.models import Chapter, ChapterTest, CourseResource, User, now
 from app.providers import MockProvider, ProviderError
 from app.services import qa_service
+from app.services.ai_log_service import log_ai_call
 from app.services.recommend_service import _chapter_points, _parse_agent_json
 from app.services.retrieval_service import STOP_TOKENS, tokenize
 
@@ -320,9 +322,17 @@ def generate_chapter_test(db: Session, user: User, chapter_id: str) -> dict:
                 '{"type":"short","knowledgePointId":"知识点ID","question":"题干","referenceAnswer":"参考答案","keyPoints":["要点1","要点2"],"explanation":"解析"}]}\n'
                 f"{web_text}课程资料节选：\n{material[:2800]}"
             )
-            raw = provider.generate(prompt, max_tokens=2200)
+            started = time.perf_counter()
+            try:
+                raw = provider.generate(prompt, max_tokens=2200)
+            except Exception as exc:
+                log_ai_call(db, user.id, "path", "chapter_test_generate", provider, started, "error", str(exc))
+                raise
             obj = _parse_agent_json(raw)
-            if obj and isinstance(obj.get("questions"), list) and obj["questions"]:
+            valid = bool(obj and isinstance(obj.get("questions"), list) and obj["questions"])
+            log_ai_call(db, user.id, "path", "chapter_test_generate", provider, started,
+                        "ok" if valid else "error", "" if valid else "模型返回格式无法解析")
+            if valid:
                 questions = _normalize_questions(obj["questions"], fallback, points)
                 mode = "llm"
         except (ProviderError, AppError, Exception):
@@ -433,7 +443,7 @@ def _rule_evaluate(questions: list[dict], answers: dict) -> dict:
 
 
 def _llm_evaluate(db: Session, chapter: Chapter, questions: list[dict], answers: dict,
-                  provider) -> tuple[dict | None, str]:
+                  provider, user_id: str = "") -> tuple[dict | None, str]:
     web_results, web_status = _tavily_search(db, f"{chapter.title} 课后习题 答案解析 高频考点")
     material, _ = _material_context(db, chapter)
     lines = []
@@ -465,8 +475,16 @@ def _llm_evaluate(db: Session, chapter: Chapter, questions: list[dict], answers:
     )
     try:
         provider.timeout = min(float(getattr(provider, "timeout", 60) or 60), 60.0)
-        raw = provider.generate(prompt, max_tokens=1800)
+        started = time.perf_counter()
+        try:
+            raw = provider.generate(prompt, max_tokens=1800)
+        except Exception as exc:
+            log_ai_call(db, user_id, "path", "chapter_test_evaluate", provider, started, "error", str(exc))
+            return None, web_status
         obj = _parse_agent_json(raw)
+        valid = isinstance(obj, dict) and isinstance(obj.get("items"), list)
+        log_ai_call(db, user_id, "path", "chapter_test_evaluate", provider, started,
+                    "ok" if valid else "error", "" if valid else "模型返回格式无法解析")
     except (ProviderError, AppError, Exception):
         return None, web_status
     if not isinstance(obj, dict) or not isinstance(obj.get("items"), list):
@@ -723,7 +741,7 @@ def submit_chapter_test(db: Session, user: User, test_id: str, answers: dict) ->
         chapter = db.get(Chapter, test.chapter_id)
         if not chapter:
             raise AppError("章节不存在", 404)
-        evaluation, web_status = _llm_evaluate(db, chapter, questions, clean_answers, provider)
+        evaluation, web_status = _llm_evaluate(db, chapter, questions, clean_answers, provider, user.id)
         if evaluation is None:
             evaluation = _rule_evaluate(questions, clean_answers)
             evaluation["webSearchUsed"] = False

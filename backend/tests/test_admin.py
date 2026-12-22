@@ -59,6 +59,8 @@ def test_call_logs_and_statistics(client, headers):
     assert len(logs) == 1
     assert logs[0]["provider"] == "mock"
     assert logs[0]["status"] == "ok"
+    assert logs[0]["agent"] == "chat" and logs[0]["agentText"] == "对话式 Agent"
+    assert logs[0]["username"] == "student" and logs[0]["userRoleText"] == "学生"
 
     stats = client.get("/api/v1/statistics/learning", headers=headers["teacher"]).json()["data"]
     assert stats["resourceTotal"] == 6
@@ -66,6 +68,25 @@ def test_call_logs_and_statistics(client, headers):
     assert stats["conversationTotal"] == 1
     assert stats["aiCallTotal"] == 1
     assert stats["aiCallError"] == 0
+
+    import time
+    from types import SimpleNamespace
+    from app.core.database import SessionLocal
+    from app.services.ai_log_service import log_ai_call
+    db = SessionLocal()
+    try:
+        fake = SimpleNamespace(name="deepseek", model="deepseek-test")
+        log_ai_call(db, "u_teacher", "path", "path_plan", fake, time.perf_counter() - 0.05)
+        log_ai_call(db, "u_admin", "approval", "approval_review", fake, time.perf_counter() - 0.03)
+    finally:
+        db.close()
+    logs = client.get("/api/v1/admin/call-logs", headers=headers["admin"]).json()["data"]
+    path_log = next(x for x in logs if x["agent"] == "path")
+    assert path_log["agentText"] == "路径推荐 Agent" and path_log["username"] == "teacher"
+    assert path_log["sceneText"] == "路径规划" and path_log["userRoleText"] == "教师"
+    approval_log = next(x for x in logs if x["agent"] == "approval")
+    assert approval_log["agentText"] == "审批与处理 Agent" and approval_log["username"] == "admin"
+    assert approval_log["sceneText"] == "资源审批与处理"
 
     client.post("/api/v1/recommend/records", headers=headers["student"],
                 json={"knowledgePointId": "kp_1", "mastery": 90})
