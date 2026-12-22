@@ -500,6 +500,7 @@ async function submitChapterTest() {
     testReportScore.value = data.score ?? 0
     activeTest.value = null
     testAnswers.value = {}
+    await loadProfile()
   } catch (e) {
     testError.value = e.message
   } finally {

@@ -13,6 +13,8 @@ def test_teacher_upload_and_admin_approve(client, headers):
     assert resp.status_code == 200, resp.text
     rid = resp.json()["data"]["id"]
     assert resp.json()["data"]["status"] == "pending"
+    assert resp.json()["data"]["category"] == "courseware"
+    assert resp.json()["data"]["categoryText"] == "课件"
 
     # 未审核资源不出现在学生资源列表
     listed = client.get("/api/v1/courses/CS101/resources", headers=headers["student"]).json()["data"]
@@ -143,8 +145,11 @@ def test_resource_library_and_detail(client, headers):
     only_exercise = client.get("/api/v1/resources/library?category=exercise", headers=headers["student"]).json()["data"]
     assert [r["id"] for r in only_exercise] == [exercise["id"]]
     assert only_exercise[0]["categoryText"] == "习题"
+    courseware = client.get("/api/v1/resources/library?category=courseware", headers=headers["student"]).json()["data"]
+    assert len(courseware) == 6 and exercise["id"] not in [r["id"] for r in courseware]
+    assert all(r["categoryText"] == "课件" for r in courseware)
     textbooks = client.get("/api/v1/resources/library?category=textbook", headers=headers["student"]).json()["data"]
-    assert len(textbooks) == 6 and exercise["id"] not in [r["id"] for r in textbooks]
+    assert textbooks == []
     course_exercise = client.get("/api/v1/courses/CS101/resources?category=exercise", headers=headers["student"]).json()["data"]
     assert [r["id"] for r in course_exercise] == [exercise["id"]]
 

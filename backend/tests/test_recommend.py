@@ -119,6 +119,13 @@ def test_path_stages_and_estimated_days(client, headers):
     assert report["score"] == 100
     assert "测试批改报告" in report["html"] and "参考答案" in report["html"]
     assert "订正与解析" in report["html"]
+    assert "知识点掌握状态更新" in report["html"]
+    updated_kps = {u["knowledgePointId"] for u in report["masteryUpdates"]}
+    assert updated_kps == {"kp_1", "kp_extra"}
+    assert all(u["mastery"] == 90 and u["masteryText"] == "熟练" for u in report["masteryUpdates"])
+    prof = client.get("/api/v1/recommend/profile?courseId=CS101", headers=headers["student"]).json()["data"]
+    ch1 = next(c for c in prof["chapters"] if c["chapterId"] == "ch_1")
+    assert all(k["mastery"] == 90 for k in ch1["knowledgePoints"])
     fetched = client.get(f"/api/v1/recommend/tests/{test_data['testId']}/report-html", headers=headers["student"])
     assert fetched.status_code == 200 and fetched.json()["data"]["score"] == 100
     path_id = data["pathId"]

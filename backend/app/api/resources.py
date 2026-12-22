@@ -65,7 +65,7 @@ async def upload_resource(
     chapterId: str = Form(...),
     knowledgePointIds: str = Form(default=""),
     content: str = Form(default=""),
-    category: str = Form(default="textbook"),
+    category: str = Form(default="courseware"),
     file: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
     user: User = Depends(require_roles("teacher")),

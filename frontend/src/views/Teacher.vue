@@ -18,6 +18,7 @@
         <option v-for="c in chapters" :key="c.id" :value="c.id">{{ c.title }}</option>
       </select>
       <select v-model="category" style="width:110px">
+        <option value="courseware">课件</option>
         <option value="textbook">教材</option>
         <option value="exercise">习题</option>
       </select>
@@ -56,7 +57,7 @@
     <div v-for="r in mine" :key="r.id" class="item">
       <div class="res-line">
         <strong>{{ r.title }}</strong>
-        <span class="tag">{{ r.categoryText || (r.category === 'exercise' ? '习题' : '教材') }}</span>
+        <span class="tag">{{ r.categoryText || ({ courseware: '课件', textbook: '教材', exercise: '习题' }[r.category] || '课件') }}</span>
         <span class="tag">{{ r.courseName }} · {{ r.chapterTitle }}</span>
         <span :class="['tag', statusClass(r.status)]">{{ statusText[r.status] || r.status }}</span>
       </div>
@@ -79,7 +80,7 @@ const knowledgePoints = ref([])
 const selectedKps = ref([])
 const title = ref('')
 const chapterId = ref('')
-const category = ref('textbook')
+const category = ref('courseware')
 const content = ref('')
 const file = ref(null)
 const error = ref('')
@@ -178,7 +179,7 @@ async function upload() {
   if (file.value) form.append('file', file.value)
   try {
     const data = await http.post('/resources', form)
-    message.value = `已提交：${data.title}（${data.categoryText || (category.value === 'exercise' ? '习题' : '教材')}，${statusText[data.status] || data.status}），等待审批与处理`
+    message.value = `已提交：${data.title}（${data.categoryText || ({ courseware: '课件', textbook: '教材', exercise: '习题' }[category.value] || '课件')}，${statusText[data.status] || data.status}），等待审批与处理`
     title.value = ''
     content.value = ''
     file.value = null

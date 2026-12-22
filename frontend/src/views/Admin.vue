@@ -74,7 +74,7 @@
         <div v-for="r in chapterResources(selectedChapter.id)" :key="r.id" class="item">
           <div class="res-line">
             <strong>{{ r.title }}</strong>
-            <span class="tag">{{ r.categoryText || (r.category === 'exercise' ? '习题' : '教材') }}</span>
+            <span class="tag">{{ r.categoryText || ({ courseware: '课件', textbook: '教材', exercise: '习题' }[r.category] || '课件') }}</span>
             <span :class="['tag', r.status === 'approved' ? 'green' : r.status === 'rejected' ? 'red' : 'gray']">{{ statusText[r.status] || r.status }}</span>
             <span class="hint">{{ r.fileType.toUpperCase() }} · 知识库版本 v{{ r.kbVersion }}</span>
           </div>

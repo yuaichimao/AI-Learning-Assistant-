@@ -86,6 +86,7 @@ def _fallback_questions(chapter: Chapter, points, material: str) -> list[dict]:
     correct_text = snippet2 or f"围绕「{p2.name}」的概念、性质和应用展开"
     choice1 = {
         "type": "choice",
+        "knowledgePointId": p1.id, "knowledgePointName": p1.name,
         "question": f"本章「{chapter.title}」中，下列哪项属于本章需要重点学习的知识点？",
         "options": [
             {"value": "A", "text": p1.name},
@@ -99,6 +100,7 @@ def _fallback_questions(chapter: Chapter, points, material: str) -> list[dict]:
     }
     choice2 = {
         "type": "choice",
+        "knowledgePointId": p2.id, "knowledgePointName": p2.name,
         "question": f"根据本章课程资料，下列关于「{p2.name}」的描述哪项更符合本章内容？",
         "options": [
             {"value": "A", "text": "「" + p2.name + "」与本章课程资料无关"},
@@ -115,6 +117,7 @@ def _fallback_questions(chapter: Chapter, points, material: str) -> list[dict]:
         fill_question = snippet1.replace(p1.name, "________", 1)
     fill1 = {
         "type": "fill",
+        "knowledgePointId": p1.id, "knowledgePointName": p1.name,
         "question": fill_question,
         "referenceAnswer": p1.name,
         "explanation": f"本章知识点包括「{p1.name}」。",
@@ -127,12 +130,15 @@ def _fallback_questions(chapter: Chapter, points, material: str) -> list[dict]:
         fill_ans2 = chapter.title
     fill2 = {
         "type": "fill",
+        "knowledgePointId": (p2.id if len(points) > 1 else p1.id),
+        "knowledgePointName": (p2.name if len(points) > 1 else p1.name),
         "question": fill_q2,
         "referenceAnswer": fill_ans2,
         "explanation": "答案来自本章课程资料或章节标题。",
     }
     short1 = {
         "type": "short",
+        "knowledgePointId": p1.id, "knowledgePointName": p1.name,
         "question": f"结合本章课程资料，简述「{p1.name}」的核心概念和主要应用（或性质）。",
         "referenceAnswer": snippet1 or f"参考课程资料中关于「{p1.name}」的讲解，说明其核心概念、关键步骤或性质以及应用场景。",
         "keyPoints": ["核心概念", "关键步骤或性质", "应用场景"],
@@ -152,9 +158,12 @@ def _normalize_question_type(value) -> str:
     return ""
 
 
-def _normalize_questions(raw_questions, fallback: list[dict]) -> list[dict]:
+def _normalize_questions(raw_questions, fallback: list[dict], points=None) -> list[dict]:
     normalized = []
-    for item in (raw_questions if isinstance(raw_questions, list) else [])[:8]:
+    points = points or []
+    point_map = {p.id: p for p in points}
+    raw_list = raw_questions if isinstance(raw_questions, list) else []
+    for raw_idx, item in enumerate(raw_list[:8]):
         if not isinstance(item, dict):
             continue
         qtype = _normalize_question_type(item.get("type"))
@@ -162,6 +171,15 @@ def _normalize_questions(raw_questions, fallback: list[dict]) -> list[dict]:
         if not qtype or not question:
             continue
         explanation = str(item.get("explanation") or item.get("analysis") or "").strip()[:600]
+        kp = point_map.get(str(item.get("knowledgePointId") or item.get("knowledgePoint") or "").strip())
+        if kp is None:
+            kp_name = str(item.get("knowledgePointName") or "").strip()
+            kp = next((p for p in points if kp_name and p.name == kp_name), None)
+        if kp is None:
+            kp = next((p for p in points if p.name and p.name in question), None)
+        if kp is None and points:
+            kp = points[raw_idx % len(points)]
+        kp_fields = {"knowledgePointId": kp.id if kp else "", "knowledgePointName": kp.name if kp else ""}
         if qtype == "choice":
             opts = []
             for idx, opt in enumerate(item.get("options") or []):
@@ -186,6 +204,7 @@ def _normalize_questions(raw_questions, fallback: list[dict]) -> list[dict]:
             if not ref:
                 ref = next((f'{o["value"]}. {o["text"]}' for o in opts if o["value"] == ans_val), ans_val)
             normalized.append({
+                **kp_fields,
                 "type": "choice", "question": question[:500], "options": opts,
                 "answer": ans_val, "referenceAnswer": ref[:700],
                 "explanation": explanation or "请对照课程资料理解正确选项。",
@@ -198,6 +217,7 @@ def _normalize_questions(raw_questions, fallback: list[dict]) -> list[dict]:
             if not ref:
                 continue
             normalized.append({
+                **kp_fields,
                 "type": "fill", "question": question[:500], "referenceAnswer": ref[:500],
                 "explanation": explanation or "答案应填写课程资料中的关键词或结论。",
             })
@@ -210,6 +230,7 @@ def _normalize_questions(raw_questions, fallback: list[dict]) -> list[dict]:
             if isinstance(key_points, str):
                 key_points = [key_points]
             normalized.append({
+                **kp_fields,
                 "type": "short", "question": question[:500], "referenceAnswer": ref[:1000],
                 "keyPoints": [str(x).strip()[:120] for x in key_points if str(x).strip()][:5],
                 "explanation": explanation or "按参考要点作答，意思相近即可。",
@@ -230,6 +251,8 @@ def _finalize_questions(questions: list[dict]) -> list[dict]:
             "type": qtype,
             "typeText": TYPE_TEXT[qtype],
             "question": str(q.get("question") or "").strip(),
+            "knowledgePointId": str(q.get("knowledgePointId") or ""),
+            "knowledgePointName": str(q.get("knowledgePointName") or ""),
             "options": q.get("options") if qtype == "choice" else None,
             "answer": q.get("answer", ""),
             "referenceAnswer": str(q.get("referenceAnswer") or "").strip(),
@@ -270,7 +293,7 @@ def generate_chapter_test(db: Session, user: User, chapter_id: str) -> dict:
             )
             web_used = bool(web_results)
             provider.timeout = min(float(getattr(provider, "timeout", 60) or 60), 60.0)
-            kp_text = "；".join(f"{p.name}（难度{p.difficulty or 1}）" for p in points)
+            kp_text = "；".join(f"{p.id}|{p.name}（难度{p.difficulty or 1}）" for p in points)
             web_text = ""
             if web_results:
                 web_text = "联网检索（仅用于判断高频考点，不能超出本章范围）：\n" + "\n".join(
@@ -280,22 +303,23 @@ def generate_chapter_test(db: Session, user: User, chapter_id: str) -> dict:
                 "你是课程测试出题助手。请根据本章课程资料和知识点，出一份本章测试。\n"
                 "出题要求：\n"
                 "1. 题目范围严格限定在本章知识点和课程资料内，不得出其他章节或超纲内容；\n"
-                "2. 优先参考教材、PPT 正文和已有习题中的概念、例题与高频考点；联网检索只用于辅助判断高频考点；\n"
+                "2. 优先参考课件（PPT）、教材和已有习题中的概念、例题与高频考点；联网检索只用于辅助判断高频考点；\n"
                 "3. 题型包含选择题、填空题和简答题，根据本章资料实际数量安排，共 5-7 题：选择题 2-3 题（4 个选项，只有一个正确答案），填空题 2 题，简答题 1-2 题；\n"
                 "4. 覆盖面尽量广，优先覆盖本章不同知识点和教材/习题中出现的重点；\n"
-                "5. 每题必须给出参考答案和简要解析，简答题给出评分要点。\n"
+                "5. 每题必须给出参考答案和简要解析，简答题给出评分要点；\n"
+                "6. 每题必须包含 knowledgePointId，且必须从本章知识点列表中选择对应知识点 ID，不得编造。\n"
                 f"课程：{course_obj.name if course_obj else ''}\n章节：{chapter.title}\n本章知识点：{kp_text}\n"
                 "只输出 JSON，格式："
-                '{"questions":[{"type":"choice","question":"题干","options":["A. 选项","B. 选项","C. 选项","D. 选项"],'
+                '{"questions":[{"type":"choice","knowledgePointId":"知识点ID","question":"题干","options":["A. 选项","B. 选项","C. 选项","D. 选项"],'
                 '"answer":"A","referenceAnswer":"A. 选项内容","explanation":"解析"},'
-                '{"type":"fill","question":"题干，包含 ____","referenceAnswer":"参考答案","explanation":"解析"},'
-                '{"type":"short","question":"题干","referenceAnswer":"参考答案","keyPoints":["要点1","要点2"],"explanation":"解析"}]}\n'
+                '{"type":"fill","knowledgePointId":"知识点ID","question":"题干，包含 ____","referenceAnswer":"参考答案","explanation":"解析"},'
+                '{"type":"short","knowledgePointId":"知识点ID","question":"题干","referenceAnswer":"参考答案","keyPoints":["要点1","要点2"],"explanation":"解析"}]}\n'
                 f"{web_text}课程资料节选：\n{material[:2800]}"
             )
             raw = provider.generate(prompt, max_tokens=2200)
             obj = _parse_agent_json(raw)
             if obj and isinstance(obj.get("questions"), list) and obj["questions"]:
-                questions = _normalize_questions(obj["questions"], fallback)
+                questions = _normalize_questions(obj["questions"], fallback, points)
                 mode = "llm"
         except (ProviderError, AppError, Exception):
             questions = fallback
@@ -387,6 +411,7 @@ def _rule_evaluate(questions: list[dict], answers: dict) -> dict:
                 correction = f"参考要点：{q.get('referenceAnswer') or ''}。{q.get('explanation') or ''}".strip()
         items.append({
             "id": q["id"], "type": q["type"], "typeText": q["typeText"], "question": q["question"],
+            "knowledgePointId": q.get("knowledgePointId", ""), "knowledgePointName": q.get("knowledgePointName", ""),
             "options": q.get("options"), "yourAnswer": ans, "referenceAnswer": q.get("referenceAnswer", ""),
             "correct": correct, "score": score, "maxScore": max_score,
             "comment": comment, "correction": correction[:1000],
@@ -529,6 +554,7 @@ body { margin: 0; background: #eef3f9; color: #172033; font-family: "Microsoft Y
   <section class="card">
     <div class="score-row"><div class="score-big">__SCORE__<small> / 100</small></div><div><strong>本章测试结果</strong><div class="summary">__SUMMARY__</div></div></div>
   </section>
+  __MASTERY__
   __ITEMS__
   <div class="footer">本报告由学习与路径推荐 Agent 结合参考答案、课程资料和智能模型评阅生成，请结合教材与课件核对订正。</div>
 </main>
@@ -562,6 +588,21 @@ def _render_report_html(chapter: Chapter, course, evaluation: dict) -> str:
   <div class="block"><label>订正与解析</label>{correction}</div>
 </section>'''
         )
+    updates = evaluation.get("masteryUpdates") or []
+    if updates:
+        rows = "".join(
+            f'<div class="block"><label>{html.escape(str(u.get("knowledgePointName") or ""))}</label>'
+            f'{html.escape(str(u.get("previousText") or "未掌握"))} → '
+            f'<strong>{html.escape(str(u.get("masteryText") or "未掌握"))}</strong>'
+            f'（本次测试正确率约 {round(float(u.get("ratio", 0)) * 100)}%）</div>'
+            for u in updates
+        )
+        mastery_html = (
+            '<section class="card"><h2 style="margin:0 0 10px;color:#1f4e79;font-size:19px">知识点掌握状态更新</h2>'
+            + rows + '</section>'
+        )
+    else:
+        mastery_html = ""
     return (_REPORT_TEMPLATE
             .replace("__COURSE__", course_name)
             .replace("__CHAPTER__", chapter_title)
@@ -570,7 +611,54 @@ def _render_report_html(chapter: Chapter, course, evaluation: dict) -> str:
             .replace("__SUMMARY__", html.escape(str(evaluation.get("summary") or "")))
             .replace("__TOTAL__", str(evaluation.get("totalCount", len(evaluation.get("items", [])))))
             .replace("__CORRECT__", str(evaluation.get("correctCount", 0)))
+            .replace("__MASTERY__", mastery_html)
             .replace("__ITEMS__", "".join(blocks)))
+
+
+def _mastery_text(value) -> str:
+    if value >= 80:
+        return "熟练"
+    if value >= 30:
+        return "不熟练"
+    return "未掌握"
+
+
+def _apply_mastery_updates(db: Session, user: User, questions: list[dict], evaluation: dict) -> list[dict]:
+    from app.models import KnowledgePoint, LearningRecord
+    qmap = {q["id"]: q for q in questions}
+    groups = {}
+    for item in evaluation.get("items", []):
+        q = qmap.get(item.get("id"))
+        kp_id = (q or {}).get("knowledgePointId") or item.get("knowledgePointId") or ""
+        if not kp_id:
+            continue
+        g = groups.setdefault(kp_id, {"earned": 0, "total": 0})
+        g["earned"] += int(item.get("score", 0) or 0)
+        g["total"] += int(item.get("maxScore", 0) or 0)
+    updates = []
+    for kp_id, g in groups.items():
+        kp = db.get(KnowledgePoint, kp_id)
+        if not kp:
+            continue
+        ratio = (g["earned"] / g["total"]) if g["total"] else 0.0
+        mastery = 90 if ratio >= 0.8 else (50 if ratio >= 0.5 else 0)
+        record = db.query(LearningRecord).filter(
+            LearningRecord.student_id == user.id,
+            LearningRecord.knowledge_point_id == kp_id,
+        ).first()
+        previous = record.mastery if record else 0
+        if record:
+            record.mastery = mastery
+        else:
+            db.add(LearningRecord(student_id=user.id, knowledge_point_id=kp_id, mastery=mastery))
+        updates.append({
+            "knowledgePointId": kp_id, "knowledgePointName": kp.name,
+            "previousMastery": previous, "mastery": mastery,
+            "previousText": _mastery_text(previous), "masteryText": _mastery_text(mastery),
+            "ratio": round(ratio, 2),
+        })
+    evaluation["masteryUpdates"] = updates
+    return updates
 
 
 def _report_payload(db: Session, test: ChapterTest, questions: list[dict], evaluation: dict) -> dict:
@@ -592,6 +680,7 @@ def _report_payload(db: Session, test: ChapterTest, questions: list[dict], evalu
         "mode": evaluation.get("mode", "rule"),
         "webSearchUsed": evaluation.get("webSearchUsed", False),
         "webSearchStatus": evaluation.get("webSearchStatus", "skipped"),
+        "masteryUpdates": evaluation.get("masteryUpdates", []),
     }
 
 
@@ -635,6 +724,7 @@ def submit_chapter_test(db: Session, user: User, test_id: str, answers: dict) ->
             evaluation = _rule_evaluate(questions, clean_answers)
             evaluation["webSearchUsed"] = False
             evaluation["webSearchStatus"] = web_status
+    _apply_mastery_updates(db, user, questions, evaluation)
     test.answers = json.dumps(clean_answers, ensure_ascii=False)
     test.evaluation = json.dumps(evaluation, ensure_ascii=False)
     test.status = "evaluated"

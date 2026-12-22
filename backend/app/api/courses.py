@@ -64,8 +64,8 @@ def list_course_resources(
         {
             "id": r.id,
             "title": r.title,
-            "category": r.category or "textbook",
-            "categoryText": "习题" if (r.category or "textbook") == "exercise" else "教材",
+            "category": r.category or "courseware",
+            "categoryText": {"courseware": "课件", "textbook": "教材", "exercise": "习题"}.get(r.category or "courseware", "课件"),
             "chapterId": r.chapter_id,
             "fileType": r.file_type,
             "indexStatus": r.index_status,

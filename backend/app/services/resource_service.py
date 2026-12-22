@@ -18,22 +18,26 @@ from app.models import (
 from app.services import qa_service
 from app.services.document_processor import ALLOWED_EXT, process_file
 
-RESOURCE_CATEGORIES = {"textbook": "教材", "exercise": "习题"}
+RESOURCE_CATEGORIES = {"courseware": "课件", "textbook": "教材", "exercise": "习题"}
 
 
 def normalize_category(value: str | None, *, strict: bool = True) -> str:
-    raw = (value or "textbook").strip().lower()
-    aliases = {"教材": "textbook", "课本": "textbook", "讲义": "textbook", "习题": "exercise", "练习题": "exercise", "题目": "exercise"}
+    raw = (value or "courseware").strip().lower()
+    aliases = {
+        "课件": "courseware", "ppt": "courseware", "课件资料": "courseware",
+        "教材": "textbook", "课本": "textbook", "讲义": "textbook",
+        "习题": "exercise", "练习题": "exercise", "题目": "exercise",
+    }
     raw = aliases.get(raw, raw)
     if raw not in RESOURCE_CATEGORIES:
         if strict:
-            raise AppError("资料分类仅支持教材（textbook）或习题（exercise）", 400)
+            raise AppError("资料分类仅支持课件（courseware）、教材（textbook）或习题（exercise）", 400)
         return ""
     return raw
 
 
 def category_text(value: str | None) -> str:
-    return RESOURCE_CATEGORIES.get(value or "textbook", "教材")
+    return RESOURCE_CATEGORIES.get(value or "courseware", "课件")
 
 
 def create_resource(
@@ -45,7 +49,7 @@ def create_resource(
     file_bytes: bytes | None,
     content: str,
     knowledge_point_ids: list[str],
-    category: str = "textbook",
+    category: str = "courseware",
 ) -> CourseResource:
     if not title.strip():
         raise AppError("资源标题不能为空", 400)
@@ -176,7 +180,7 @@ def serialize_resource(db: Session, r: CourseResource, with_content: bool = Fals
     data = {
         "id": r.id,
         "title": r.title,
-        "category": r.category or "textbook",
+        "category": r.category or "courseware",
         "categoryText": category_text(r.category),
         "courseId": course.id if course else "",
         "courseName": course.name if course else "",

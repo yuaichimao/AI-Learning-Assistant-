@@ -3,7 +3,7 @@
     <div class="head-row">
       <div>
         <h2>课程资料库</h2>
-        <p class="hint">可查看全部课程已审核资料，支持按课程、资料分类（教材/习题）筛选和关键词搜索。</p>
+        <p class="hint">可查看全部课程已审核资料，支持按课程、资料分类（课件/教材/习题）筛选和关键词搜索。</p>
       </div>
       <div class="head-actions">
         <button class="ghost small" @click="router.push('/favorites')">我的收藏</button>
@@ -18,6 +18,7 @@
       </select>
       <select v-model="category" style="width: 130px" @change="load">
         <option value="">全部分类</option>
+        <option value="courseware">课件</option>
         <option value="textbook">教材</option>
         <option value="exercise">习题</option>
       </select>
@@ -31,7 +32,7 @@
       <div class="res-main">
         <div class="res-title-row">
           <strong>{{ r.title }}</strong>
-          <span class="tag">{{ r.categoryText || (r.category === 'exercise' ? '习题' : '教材') }}</span>
+          <span class="tag">{{ r.categoryText || categoryLabel(r.category) }}</span>
           <span class="tag">{{ r.courseName }}</span>
           <span class="tag gray">{{ r.chapterTitle }}</span>
           <span class="tag gray">{{ r.fileType.toUpperCase() }}</span>
@@ -60,6 +61,8 @@ const courseId = ref('')
 const keyword = ref('')
 const category = ref('')
 const resources = ref([])
+const categoryNames = { courseware: '课件', textbook: '教材', exercise: '习题' }
+function categoryLabel(value) { return categoryNames[value] || '课件' }
 const error = ref('')
 const favIds = ref(new Set())
 

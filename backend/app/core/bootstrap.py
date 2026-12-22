@@ -42,7 +42,14 @@ def _ensure_resource_columns() -> None:
     cols = {c["name"] for c in inspector.get_columns("course_resource")}
     with engine.begin() as conn:
         if "category" not in cols:
-            conn.execute(text("ALTER TABLE course_resource ADD COLUMN category VARCHAR(16) DEFAULT 'textbook'"))
+            conn.execute(text("ALTER TABLE course_resource ADD COLUMN category VARCHAR(16) DEFAULT 'courseware'"))
+        else:
+            # 兼容上一版误把历史资料默认成 textbook 的库：只迁移原始课件和演示数据
+            conn.execute(text(
+                "UPDATE course_resource SET category='courseware' WHERE category IS NULL OR category='' "
+                "OR (category='textbook' AND (id LIKE 'r_cpp101_%' OR id LIKE 'r_os101_%' "
+                "OR id LIKE 'r_co101_%' OR id LIKE 'r_ds101_%' OR id IN ('r_1','r_2','r_3','r_4','r_5','r_6')))"
+            ))
 
 
 def init_db() -> None:

@@ -86,7 +86,7 @@ class CourseResource(Base):
     chapter_id = Column(String(32), ForeignKey("chapter.id"), nullable=False, index=True)
     teacher_id = Column(String(32), ForeignKey("user.id"), nullable=False)
     title = Column(String(128), nullable=False)
-    category = Column(String(16), default="textbook", server_default="textbook")
+    category = Column(String(16), default="courseware", server_default="courseware")
     file_type = Column(String(16), default="txt")
     file_size = Column(Integer, default=0)
     file_path = Column(String(300), default="")
