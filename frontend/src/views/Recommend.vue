@@ -161,7 +161,7 @@
                     {{ testingChapterId === stage.chapterId ? '出题中…' : '开始本章测试' }}
                   </button>
                   <button v-for="res in (stage.resources || [])" :key="res.id" class="ghost small" @click="downloadChapterResource(res)">
-                    下载章节资料{{ stage.resources.length > 1 ? '：' + res.title : '' }}
+                    下载章节课件{{ stage.resources.length > 1 ? '：' + res.title : '' }}
                   </button>
                 </div>
               </div>
