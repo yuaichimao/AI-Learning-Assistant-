@@ -351,8 +351,22 @@ def _path_payload(db: Session, user, path: LearningPath, items: list[PathItem]) 
             stage["newSteps"] += 1
         item["stageNo"] = stage["stageNo"]
         item["stageType"] = stage["type"]
+    stage_chapter_ids = [st["chapterId"] for st in stages if st.get("chapterId")]
+    chapter_resources = defaultdict(list)
+    if stage_chapter_ids:
+        rows = db.query(CourseResource).filter(
+            CourseResource.chapter_id.in_(stage_chapter_ids),
+            CourseResource.status == "approved",
+        ).order_by(CourseResource.created_at).all()
+        for res in rows:
+            chapter_resources[res.chapter_id].append({
+                "id": res.id,
+                "title": res.title,
+                "fileType": res.file_type,
+            })
     for stage in stages:
         stage["estimatedDays"] = max(1, math.ceil(stage["totalMinutes"] / 60))
+        stage["resources"] = chapter_resources.get(stage.get("chapterId", ""), [])
     estimated_days = max(1, math.ceil(total_minutes / 60)) if out_items else 0
 
     advice = path.advice or (

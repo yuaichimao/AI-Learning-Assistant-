@@ -67,6 +67,13 @@ def test_path_stages_and_estimated_days(client, headers):
     for item in data["items"]:
         assert item["estimatedMinutes"] == 10 + (item["difficulty"] or 1) * 5
         assert item["stageNo"] >= 1
+    for stage in data["stages"]:
+        assert "resources" in stage
+    teaching = client.post("/api/v1/recommend/knowledge-points/kp_1/teaching-html", headers=headers["student"])
+    assert teaching.status_code == 200
+    html = teaching.json()["data"]["html"]
+    assert "<html" in html.lower() and "线性表" in html
+    assert teaching.json()["data"]["filename"].endswith(".html")
     path_id = data["pathId"]
     removed = client.post(f"/api/v1/recommend/path/{path_id}/favorite", headers=headers["student"])
     assert removed.status_code in {404, 405}

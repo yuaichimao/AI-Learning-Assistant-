@@ -144,7 +144,14 @@
                 <strong>{{ stage.chapterTitle }}</strong>
                 <span class="tag" :class="stage.type === '章节学习' ? 'green' : 'gray'">{{ stage.type }}</span>
               </div>
-              <span class="hint">{{ stage.totalSteps }} 个知识点 · 约 {{ stage.totalMinutes }} 分钟 · 建议 {{ stage.estimatedDays }} 天（每天约 60 分钟）</span>
+              <div class="stage-head-right">
+                <span class="hint">{{ stage.totalSteps }} 个知识点 · 约 {{ stage.totalMinutes }} 分钟 · 建议 {{ stage.estimatedDays }} 天（每天约 60 分钟）</span>
+                <div v-if="stage.resources && stage.resources.length" class="stage-res-actions">
+                  <button v-for="res in stage.resources" :key="res.id" class="ghost small" @click="downloadChapterResource(res)">
+                    下载章节资料{{ stage.resources.length > 1 ? '：' + res.title : '' }}
+                  </button>
+                </div>
+              </div>
             </div>
             <div class="stage-kp-grid">
               <div v-for="item in stageItems(stage.stageNo)" :key="item.knowledgePointId" class="plan-card">
@@ -164,6 +171,9 @@
                   <button class="ghost small" @click="cycleMasteryById(item.knowledgePointId)">
                     状态：{{ masteryText(masteryMap[item.knowledgePointId] ?? item.mastery ?? 0) }}
                   </button>
+                  <button class="ghost small" :disabled="teachingLoadingId === item.knowledgePointId" @click="generateTeaching(item)">
+                    {{ teachingLoadingId === item.knowledgePointId ? '生成中…' : '生成教学 HTML' }}
+                  </button>
                 </div>
               </div>
             </div>
@@ -172,6 +182,23 @@
 
       </template>
     </section>
+
+    <div v-if="teachingHtml" class="teaching-mask" @click.self="closeTeaching">
+      <div class="teaching-dialog card">
+        <div class="teaching-head">
+          <div>
+            <strong>{{ teachingTitle }}</strong>
+            <span class="hint">教学 HTML 页面预览</span>
+          </div>
+          <div class="teaching-actions">
+            <button class="ghost small" @click="openTeachingWindow">新窗口打开</button>
+            <button class="primary small" @click="downloadTeaching">下载 HTML</button>
+            <button class="ghost small" @click="closeTeaching">关闭</button>
+          </div>
+        </div>
+        <iframe class="teaching-frame" :srcdoc="teachingHtml" sandbox="" title="教学 HTML 预览"></iframe>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -187,6 +214,10 @@ const selectedChapterIds = ref([])
 const path = ref(null)
 const error = ref('')
 const generating = ref(false)
+const teachingHtml = ref('')
+const teachingTitle = ref('')
+const teachingFilename = ref('教学页面.html')
+const teachingLoadingId = ref('')
 
 const knowledgePoints = computed(() =>
   (profile.value.chapters || []).flatMap(ch => ch.knowledgePoints || [])
@@ -307,6 +338,70 @@ function stageProgress(stage) {
 function scrollToStage(stageNo) {
   const el = document.getElementById('stage-' + stageNo)
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+async function downloadChapterResource(res) {
+  error.value = ''
+  try {
+    const token = localStorage.getItem('token') || ''
+    const resp = await fetch(`/api/v1/resources/${res.id}/download`, {
+      headers: { Authorization: 'Bearer ' + token },
+    })
+    if (!resp.ok) {
+      let msg = '下载失败'
+      try { msg = (await resp.json()).message || msg } catch (e) { /* ignore */ }
+      throw new Error(msg)
+    }
+    const blob = await resp.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${res.title}.${res.fileType || 'txt'}`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  } catch (e) { error.value = e.message }
+}
+
+async function generateTeaching(item) {
+  error.value = ''
+  teachingLoadingId.value = item.knowledgePointId
+  try {
+    const data = await http.post(`/recommend/knowledge-points/${item.knowledgePointId}/teaching-html`)
+    teachingHtml.value = data.html || ''
+    teachingTitle.value = data.title || item.knowledgePointName
+    teachingFilename.value = data.filename || `${item.knowledgePointName}-教学页面.html`
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    teachingLoadingId.value = ''
+  }
+}
+
+function closeTeaching() {
+  teachingHtml.value = ''
+}
+
+function teachingBlobUrl() {
+  return URL.createObjectURL(new Blob([teachingHtml.value], { type: 'text/html;charset=utf-8' }))
+}
+
+function openTeachingWindow() {
+  const url = teachingBlobUrl()
+  window.open(url, '_blank', 'noopener')
+  setTimeout(() => URL.revokeObjectURL(url), 30000)
+}
+
+function downloadTeaching() {
+  const url = teachingBlobUrl()
+  const a = document.createElement('a')
+  a.href = url
+  a.download = teachingFilename.value || '教学页面.html'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
 }
 
 async function cycleMastery(k) {
@@ -449,6 +544,15 @@ onMounted(async () => {
 .step-reason { font-size: 13px; color: #475569; line-height: 1.6; }
 .step-res { font-size: 12px; color: #8a98a8; margin-top: 5px; line-height: 1.5; }
 .path-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 18px; padding-top: 14px; border-top: 1px solid #eef2f6; }
+.stage-head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.stage-res-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.plan-foot { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+.teaching-mask { position: fixed; inset: 0; background: rgba(15, 30, 50, .52); display: flex; align-items: center; justify-content: center; z-index: 40; padding: 20px; }
+.teaching-dialog { width: min(1080px, 96vw); height: min(780px, 90vh); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.teaching-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.teaching-head strong { font-size: 16px; color: #1f4e79; margin-right: 8px; }
+.teaching-actions { display: flex; gap: 6px; align-items: center; }
+.teaching-frame { flex: 1; width: 100%; border: 1px solid #dce8f3; border-radius: 10px; background: #fff; }
 @media (max-width: 760px) {
   .progress-box { width: 100%; }
   .path-summary { grid-template-columns: repeat(2, 1fr); }

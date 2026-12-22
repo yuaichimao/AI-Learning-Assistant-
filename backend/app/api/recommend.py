@@ -6,7 +6,7 @@ from app.core.deps import require_roles
 from app.core.errors import AppError, ok
 from app.models import KnowledgePoint, LearningRecord, User
 from app.schemas import LearningRecordRequest, RecommendRequest
-from app.services import recommend_service
+from app.services import recommend_service, teaching_service
 
 router = APIRouter(prefix="/api/v1/recommend", tags=["学习路径"])
 
@@ -26,6 +26,12 @@ def create_path(req: RecommendRequest, db: Session = Depends(get_db), user: User
 def latest(courseId: str | None = Query(default=None), db: Session = Depends(get_db),
            user: User = Depends(require_roles("student"))):
     return ok(recommend_service.latest_path(db, user, courseId))
+
+
+@router.post("/knowledge-points/{kp_id}/teaching-html")
+def generate_teaching_html(kp_id: str, db: Session = Depends(get_db),
+                           user: User = Depends(require_roles("student"))):
+    return ok(teaching_service.generate_teaching_html(db, user, kp_id), "教学页面已生成")
 
 
 @router.get("/records")
