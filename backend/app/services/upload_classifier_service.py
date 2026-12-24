@@ -414,6 +414,25 @@ def _chapter_key(text: str) -> str:
     return f"第{m.group(1)}章" if m else ""
 
 
+_CN_NUM = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+
+
+def _chapter_number(text: str) -> int | None:
+    m = re.search(r"第\s*([0-9]+|[零一二两三四五六七八九十百]+)\s*章", text or "")
+    if not m:
+        return None
+    s = m.group(1)
+    if s.isdigit():
+        return int(s)
+    if "百" in s:
+        left, _, right = s.partition("百")
+        return (_CN_NUM.get(left[:1], 1) if left else 1) * 100 + (_chapter_number("第" + right + "章") or 0 if right else 0)
+    if "十" in s:
+        left, _, right = s.partition("十")
+        return (_CN_NUM.get(left[:1], 1) if left else 1) * 10 + (_CN_NUM.get(right[:1], 0) if right else 0)
+    return _CN_NUM.get(s[:1])
+
+
 def _chapter_from_filename(filename: str) -> str:
     stem = re.sub(r"\.[^.]+$", "", filename or "").strip()
     m = re.search(r"(第\s*[0-9一二三四五六七八九十百]+\s*章.*)$", stem)
@@ -576,11 +595,13 @@ def _find_or_create_chapter(db: Session, course: Course, title: str, chapter_map
         for ch in rows:
             if _chapter_titles_match(ch.title or "", clean):
                 return ch
+        num = _chapter_number(clean)
+        order_no = num if num is not None else _chapter_max_order(db, course_id) + 1
         chapter = Chapter(
             id=f"ch_{uuid.uuid4().hex[:10]}",
             course_id=course_id,
             title=clean,
-            order_no=_chapter_max_order(db, course_id) + 1,
+            order_no=order_no,
         )
         db.add(chapter)
         db.commit()

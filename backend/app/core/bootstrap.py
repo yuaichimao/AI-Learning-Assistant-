@@ -6,7 +6,7 @@ from sqlalchemy import inspect, text
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.seed import seed_demo
-from app.models import AIConfig
+from app.models import AIConfig, Chapter
 
 
 def _ensure_ai_config_columns() -> None:
@@ -125,12 +125,64 @@ def _ensure_ai_call_log_columns() -> None:
         conn.execute(text("UPDATE ai_call_log SET agent='chat' WHERE agent IS NULL OR agent=''"))
 
 
+_CN_NUM = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+
+
+def _chapter_number(title: str) -> int | None:
+    import re
+    m = re.search(r"第\s*([0-9]+|[零一二两三四五六七八九十百]+)\s*章", title or "")
+    if not m:
+        return None
+    s = m.group(1)
+    if s.isdigit():
+        return int(s)
+    if "十" in s:
+        left, _, right = s.partition("十")
+        return (_CN_NUM.get(left[:1], 1) if left else 1) * 10 + (_CN_NUM.get(right[:1], 0) if right else 0)
+    return _CN_NUM.get(s[:1])
+
+
+def _normalize_chapter_order() -> None:
+    """按“第X章”的章号修正章节顺序，修复并发建章节时 order_no 乱序。"""
+    db = SessionLocal()
+    try:
+        rows = db.query(Chapter).all()
+        by_course = {}
+        for ch in rows:
+            by_course.setdefault(ch.course_id, []).append(ch)
+        changed = False
+        for chapters in by_course.values():
+            ordered = sorted(
+                chapters,
+                key=lambda c: (
+                    _chapter_number(c.title or "") is None,
+                    _chapter_number(c.title or "") if _chapter_number(c.title or "") is not None else 999,
+                    c.order_no or 0,
+                    c.id,
+                ),
+            )
+            for idx, ch in enumerate(ordered, start=1):
+                if ch.order_no != idx:
+                    ch.order_no = idx
+                    changed = True
+        if changed:
+            db.commit()
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+    finally:
+        db.close()
+
+
 def init_db() -> None:
     Base.metadata.create_all(bind=engine)
     _ensure_ai_config_columns()
     _ensure_path_columns()
     _ensure_resource_columns()
     _ensure_ai_call_log_columns()
+    _normalize_chapter_order()
     if not get_settings().auto_seed:
         return
     db = SessionLocal()

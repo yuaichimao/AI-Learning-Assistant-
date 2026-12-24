@@ -279,6 +279,33 @@ def _cleanup_course_if_empty(db: Session, course_id: str) -> bool:
     return True
 
 
+def _cleanup_orphan_data(db: Session, course_id: str) -> None:
+    """删除资料后，清理不再关联任何资料的孤立知识点和空章节，保证学习画像同步。"""
+    kps = db.query(KnowledgePoint).filter(KnowledgePoint.course_id == course_id).all()
+    if kps:
+        kp_ids = [k.id for k in kps]
+        linked = {
+            row[0] for row in db.query(ResourceKnowledgePoint.knowledge_point_id)
+            .filter(ResourceKnowledgePoint.knowledge_point_id.in_(kp_ids))
+            .distinct().all()
+        }
+        orphans = [kid for kid in kp_ids if kid not in linked]
+        if orphans:
+            db.query(LearningRecord).filter(LearningRecord.knowledge_point_id.in_(orphans)).delete(synchronize_session=False)
+            db.query(PathItem).filter(PathItem.knowledge_point_id.in_(orphans)).delete(synchronize_session=False)
+            db.query(KnowledgePoint).filter(
+                KnowledgePoint.prerequisite_id.in_(orphans)
+            ).update({KnowledgePoint.prerequisite_id: None}, synchronize_session=False)
+            db.query(ResourceKnowledgePoint).filter(ResourceKnowledgePoint.knowledge_point_id.in_(orphans)).delete(synchronize_session=False)
+            db.query(KnowledgePoint).filter(KnowledgePoint.id.in_(orphans)).delete(synchronize_session=False)
+    for chapter in db.query(Chapter).filter(Chapter.course_id == course_id).all():
+        has_resource = db.query(CourseResource).filter(CourseResource.chapter_id == chapter.id).first()
+        if not has_resource:
+            db.query(ChapterTest).filter(ChapterTest.chapter_id == chapter.id).delete(synchronize_session=False)
+            db.delete(chapter)
+    db.commit()
+
+
 def delete_resource(db: Session, resource_id: str) -> dict:
     r = db.get(CourseResource, resource_id)
     if not r:
@@ -306,6 +333,8 @@ def delete_resource(db: Session, resource_id: str) -> dict:
         except OSError:
             pass
     course_removed = _cleanup_course_if_empty(db, course_id)
+    if not course_removed and course_id:
+        _cleanup_orphan_data(db, course_id)
     return {"resourceId": resource_id, "courseRemoved": course_removed}
 
 
