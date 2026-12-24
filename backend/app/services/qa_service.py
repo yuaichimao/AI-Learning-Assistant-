@@ -55,9 +55,17 @@ def _history_text(history) -> str:
     if not history:
         return ""
     lines = []
-    for m in history[-6:]:
-        role = "学生" if m["role"] == "user" else "助手"
-        lines.append(f"{role}：{m['content']}")
+    for m in history[-8:]:
+        if m.get("role") == "context":
+            role = "更早对话"
+        elif m.get("role") == "user":
+            role = "学生"
+        else:
+            role = "助手"
+        content = (m.get("content") or "").strip()
+        if len(content) > 600:
+            content = content[:600] + "…"
+        lines.append(f"{role}：{content}")
     return "最近的对话历史：\n" + "\n".join(lines) + "\n\n"
 
 
@@ -70,13 +78,14 @@ def build_prompt(question: str, chunks, kb_desc: str = "", history=None) -> str:
         return (
             "你是 AI 课程学习助手，以聊天方式回答学生问题。下面是从课程资料库"
             f"{scope}检索到的参考内容，请优先结合这些资料回答，引用资料时注明来源标题；"
-            "资料未覆盖的部分可以结合通用知识补充。\n"
+            "资料未覆盖的部分可以结合通用知识补充，并说明这不是课程资料中的内容。"
+            "如果问题是追问，请结合最近对话历史理解上下文。\n"
             f"课程资料：\n{context}\n\n{hist}学生问题：{question}"
         )
     return (
         "你是 AI 课程学习助手，以聊天方式回答学生问题。当前课程知识库未覆盖这个问题，"
         "请结合通用知识直接回答，并在回答开头说明“知识库未覆盖，以下回答基于通用知识”，"
-        "回答要完整、有帮助。\n"
+        "回答要完整、有帮助；如果是追问，请结合最近对话历史理解上下文。\n"
         f"{hist}学生问题：{question}"
     )
 

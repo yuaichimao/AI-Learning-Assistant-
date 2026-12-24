@@ -1,6 +1,8 @@
 import hashlib
 import math
 import re
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 
 from app.core.config import get_settings
@@ -75,6 +77,35 @@ def cosine(a: list[float], b: list[float]) -> float:
     return sum(x * y for x, y in zip(a, b))
 
 
+_INDEX_CACHE_LOCK = threading.Lock()
+_INDEX_CACHE: "OrderedDict[tuple, tuple[set, list[tuple[str, frozenset]]]]" = OrderedDict()
+_INDEX_CACHE_MAX = 512
+
+
+def _resource_index(resource) -> tuple[set, list[tuple[str, frozenset]]]:
+    """缓存资源的切片与分词结果，避免每次检索都对整本教材/课件重复切词。"""
+    content = getattr(resource, "content", None) or ""
+    title = getattr(resource, "title", None) or ""
+    key = (getattr(resource, "id", ""), getattr(resource, "kb_version", 0), len(content), hash(content))
+    with _INDEX_CACHE_LOCK:
+        cached = _INDEX_CACHE.get(key)
+        if cached is not None:
+            _INDEX_CACHE.move_to_end(key)
+            return cached
+    title_tokens = {t for t in tokenize(title) if t not in STOP_TOKENS}
+    chunks = [
+        (text, frozenset(t for t in tokenize(text) if t not in STOP_TOKENS))
+        for text in split_chunks(content)
+    ]
+    value = (title_tokens, chunks)
+    with _INDEX_CACHE_LOCK:
+        _INDEX_CACHE[key] = value
+        _INDEX_CACHE.move_to_end(key)
+        while len(_INDEX_CACHE) > _INDEX_CACHE_MAX:
+            _INDEX_CACHE.popitem(last=False)
+    return value
+
+
 class RetrievalService:
     def __init__(self, use_chroma: bool | None = None):
         settings = get_settings()
@@ -126,15 +157,16 @@ class RetrievalService:
         for resource in resources:
             if getattr(resource, "status", "approved") != "approved":
                 continue
-            title_tokens = set(tokenize(resource.title or ""))
-            for text in split_chunks(resource.content or ""):
-                body_tokens = set(tokenize(text))
+            title_tokens, chunks = _resource_index(resource)
+            title_hit = q_tokens & title_tokens
+            title_score = 0.5 * sum(len(t) for t in title_hit)
+            denom = len(q_tokens) + 1
+            for text, body_tokens in chunks:
                 body_hit = q_tokens & body_tokens
-                title_hit = q_tokens & title_tokens
                 if not body_hit and not title_hit:
                     continue
                 # 正文命中为主，标题命中给一半权重加分，避免整章片段同分
-                score = (sum(len(t) for t in body_hit) + 0.5 * sum(len(t) for t in title_hit)) / (len(q_tokens) + 1)
+                score = (sum(len(t) for t in body_hit) + title_score) / denom
                 scored.append(Chunk(resource.id, resource.title, text, round(score, 4)))
         scored.sort(key=lambda c: c.score, reverse=True)
         return scored[:top_k]

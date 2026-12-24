@@ -48,8 +48,31 @@ class AgentService:
             return "web_search"
         return "qa"
 
+    def _log_blocked(self, message: str) -> None:
+        """合规拦截也写入 AI 调用日志，便于管理员追溯。"""
+        try:
+            provider = qa_service._resolve_provider(self.db)
+            self.db.add(AICallLog(
+                id=f"l_{uuid.uuid4().hex[:10]}",
+                user_id=self.user.id,
+                agent="chat",
+                scene="qa",
+                provider=getattr(provider, "name", "mock") or "mock",
+                model=getattr(provider, "model", "mock") or "mock",
+                latency_ms=0,
+                status="blocked",
+                error=(message or "合规检查未通过")[:1000],
+            ))
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+
     def _prepare(self, course_id: str | None, question: str, session_id: str | None = None) -> dict:
-        check_compliance(question)
+        try:
+            check_compliance(question)
+        except AppError as exc:
+            self._log_blocked(exc.message)
+            raise
         if not course_id:
             raise AppError("请选择课程", 400)
         course = self.db.get(Course, course_id)
@@ -75,10 +98,15 @@ class AgentService:
             rows = (
                 self.db.query(ChatMessage)
                 .filter(ChatMessage.conversation_id == conversation.id)
-                .order_by(ChatMessage.created_at)
+                .order_by(ChatMessage.created_at.desc())
+                .limit(40)
                 .all()
             )
-            history = [{"role": r.role, "content": r.content} for r in rows[-6:]]
+            rows.reverse()
+            older = [r.content.strip() for r in rows[:-8] if r.role == "user" and r.content and r.content.strip()][-4:]
+            if older:
+                history.append({"role": "context", "content": "更早关注过的问题：" + "；".join(x[:80] for x in older)})
+            history += [{"role": r.role, "content": (r.content or "")[:800]} for r in rows[-8:]]
 
         self.db.add(ChatMessage(
             id=f"m_{uuid.uuid4().hex[:10]}_u",
@@ -431,7 +459,7 @@ class AgentService:
             return chunks[:top_k]
         lines = []
         for i, c in enumerate(chunks, start=1):
-            lines.append(f"{i}. {c.title}：{c.text[:180]}")
+            lines.append(f"{i}. {c.title}：{c.text[:120]}")
         prompt = (
             "你是检索结果排序工具。请根据学生问题，从下面候选资料中选出最相关的 5 段，"
             "按相关度从高到低只输出数字编号，用逗号分隔，不要解释。\n"
@@ -457,6 +485,24 @@ class AgentService:
                 seen.add(i)
         return picked
 
+    @staticmethod
+    def _needs_expansion(chunks, threshold: float = 0.45) -> bool:
+        """本地检索已明确命中时跳过查询扩展，只有未命中或匹配很弱才额外调模型。"""
+        if not chunks:
+            return True
+        return max((c.score for c in chunks), default=0.0) < threshold
+
+    @staticmethod
+    def _should_rerank(chunks, top_k: int = 5) -> bool:
+        """候选前几名分数接近时才让模型重排；本地排序区分度明显时直接取前 top_k。"""
+        if len(chunks) <= top_k:
+            return False
+        top = chunks[0].score
+        kth = chunks[top_k - 1].score
+        if top <= 0:
+            return False
+        return kth >= top * 0.75
+
     def _qa_or_web(self, course: Course, question: str, intent: str, history, provider=None) -> tuple:
         # 明确要求联网搜索时，优先尝试网络搜索
         if intent == "web_search":
@@ -473,83 +519,93 @@ class AgentService:
         course_resources = [r for r in all_resources if ((r.chapter.course_id if r.chapter else "") or r.course_id or "") == course.id]
         resource_map = {r.id: r for r in all_resources}
 
-        queries = [question]
+        base_queries = [question]
         # 追问时把上一轮学生问题也作为检索词，避免“那它呢 / 数据结构里是不是也有”丢失主题
         if history:
             last_user = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
             if last_user and any(w in question for w in ["它", "这个", "那个", "那", "还有", "也", "刚才", "上面", "前面", "是不是", "为什么"]):
-                queries.append(last_user)
-        if provider is not None and getattr(provider, "name", "mock") != "mock":
-            queries += self._expand_query(self._with_timeout(provider, 25.0), question, history)
-        queries = list(dict.fromkeys(queries))
+                base_queries.append(last_user)
+        base_queries = list(dict.fromkeys(base_queries))
 
-        scope = "selected"
-        notice = ""
-        kb_desc = f"《{course.name}》知识库"
-        chunks = []
-
-        # 1) 问题里明确提到其他课程名称时，优先检索被提到的课程知识库
         mentioned = self._mentioned_courses(question)
         mentioned_ids = {c.id for c in mentioned}
-        if mentioned_ids:
-            mentioned_resources = [
-                r for r in all_resources if ((r.chapter.course_id if r.chapter else "") or r.course_id or "") in mentioned_ids
-            ]
-            chunks = self._search_multi("", queries, mentioned_resources, top_k=8)
-            if chunks:
-                names = [c.name for c in mentioned]
-                kb_desc = "、".join(f"《{n}》" for n in names) + "知识库"
-                if course.id not in mentioned_ids or len(mentioned_ids) > 1:
-                    scope = "expanded"
-                    notice = f"问题中提到了{kb_desc}，已优先检索该课程知识库"
-                else:
-                    scope = "selected"
 
-        # 2) 否则先查当前所选课程，并与其他课程比较相关度
-        if not chunks:
-            selected_chunks = self._search_multi(course.id, queries, course_resources, top_k=8)
-            all_chunks = self._search_multi("", queries, all_resources, top_k=8)
-            selected_top = max((c.score for c in selected_chunks), default=0.0)
-            all_top = max((c.score for c in all_chunks), default=0.0)
-            if selected_chunks and all_top <= selected_top * 1.35:
-                chunks = selected_chunks
-            elif selected_chunks and all_top > selected_top * 1.35:
-                other_chunks = []
-                for c in all_chunks:
-                    r = resource_map.get(c.resource_id)
-                    rid_course = ((r.chapter.course_id if r.chapter else "") or r.course_id or "") if r else ""
-                    if rid_course and rid_course != course.id:
-                        other_chunks.append(c)
-                if other_chunks:
-                    chunks = other_chunks
-                    scope = "expanded"
-                    names = []
-                    for c in chunks:
+        def retrieve(query_list):
+            scope_local = "selected"
+            notice_local = ""
+            kb_local = f"《{course.name}》知识库"
+            found: list = []
+            # 1) 问题里明确提到其他课程名称时，优先检索被提到的课程知识库
+            if mentioned_ids:
+                mentioned_resources = [
+                    r for r in all_resources if ((r.chapter.course_id if r.chapter else "") or r.course_id or "") in mentioned_ids
+                ]
+                found = self._search_multi("", query_list, mentioned_resources, top_k=8)
+                if found:
+                    names = [c.name for c in mentioned]
+                    kb_local = "、".join(f"《{n}》" for n in names) + "知识库"
+                    if course.id not in mentioned_ids or len(mentioned_ids) > 1:
+                        scope_local = "expanded"
+                        notice_local = f"问题中提到了{kb_local}，已优先检索该课程知识库"
+            # 2) 否则先查当前所选课程，并与其他课程比较相关度
+            if not found:
+                selected_chunks = self._search_multi(course.id, query_list, course_resources, top_k=8)
+                all_chunks = self._search_multi("", query_list, all_resources, top_k=8)
+                selected_top = max((c.score for c in selected_chunks), default=0.0)
+                all_top = max((c.score for c in all_chunks), default=0.0)
+                if selected_chunks and all_top <= selected_top * 1.35:
+                    found = selected_chunks
+                elif selected_chunks and all_top > selected_top * 1.35:
+                    other_chunks = []
+                    for c in all_chunks:
                         r = resource_map.get(c.resource_id)
                         rid_course = ((r.chapter.course_id if r.chapter else "") or r.course_id or "") if r else ""
-                        co = self.db.get(Course, rid_course) if rid_course else None
-                        if co and co.name not in names:
-                            names.append(co.name)
-                    kb_desc = "、".join(f"《{n}》" for n in names) + "知识库"
-                    notice = f"所选课程《{course.name}》匹配度较低，已优先引用{kb_desc}中更相关的内容"
+                        if rid_course and rid_course != course.id:
+                            other_chunks.append(c)
+                    if other_chunks:
+                        found = other_chunks
+                        scope_local = "expanded"
+                        names = []
+                        for c in found:
+                            r = resource_map.get(c.resource_id)
+                            rid_course = ((r.chapter.course_id if r.chapter else "") or r.course_id or "") if r else ""
+                            co = self.db.get(Course, rid_course) if rid_course else None
+                            if co and co.name not in names:
+                                names.append(co.name)
+                        kb_local = "、".join(f"《{n}》" for n in names) + "知识库"
+                        notice_local = f"所选课程《{course.name}》匹配度较低，已优先引用{kb_local}中更相关的内容"
+                    else:
+                        found = selected_chunks
                 else:
-                    chunks = selected_chunks
-            else:
-                # 所选课程没有命中，扩大检索全部课程
-                if all_chunks:
-                    chunks = all_chunks
-                    scope = "expanded"
-                    names = []
-                    for c in chunks:
-                        r = resource_map.get(c.resource_id)
-                        rid_course = ((r.chapter.course_id if r.chapter else "") or r.course_id or "") if r else ""
-                        co = self.db.get(Course, rid_course) if rid_course else None
-                        if co and co.name not in names:
-                            names.append(co.name)
-                    kb_desc = "、".join(f"《{n}》" for n in names) + "知识库"
-                    notice = f"所选课程《{course.name}》知识库未命中，已扩大检索到{kb_desc}"
+                    # 所选课程没有命中，扩大检索全部课程
+                    if all_chunks:
+                        found = all_chunks
+                        scope_local = "expanded"
+                        names = []
+                        for c in found:
+                            r = resource_map.get(c.resource_id)
+                            rid_course = ((r.chapter.course_id if r.chapter else "") or r.course_id or "") if r else ""
+                            co = self.db.get(Course, rid_course) if rid_course else None
+                            if co and co.name not in names:
+                                names.append(co.name)
+                        kb_local = "、".join(f"《{n}》" for n in names) + "知识库"
+                        notice_local = f"所选课程《{course.name}》知识库未命中，已扩大检索到{kb_local}"
+            return found, scope_local, notice_local, kb_local
+
+        chunks, scope, notice, kb_desc = retrieve(base_queries)
+        # 本地检索已命中且分数足够时不再做一次 LLM 查询扩展；未命中/弱命中才扩展后重查
+        if provider is not None and getattr(provider, "name", "mock") != "mock" and self._needs_expansion(chunks):
+            expanded = self._expand_query(self._with_timeout(provider, 25.0), question, history)
+            if expanded:
+                expanded_queries = list(dict.fromkeys(base_queries + expanded))
+                new_chunks, new_scope, new_notice, new_kb = retrieve(expanded_queries)
+                if new_chunks:
+                    chunks, scope, notice, kb_desc = new_chunks, new_scope, new_notice, new_kb
         if chunks:
-            chunks = self._rerank_chunks(self._with_timeout(provider, 25.0), question, chunks, top_k=5)
+            if self._should_rerank(chunks, top_k=5):
+                chunks = self._rerank_chunks(self._with_timeout(provider, 25.0), question, chunks, top_k=5)
+            else:
+                chunks = chunks[:5]
             sources = qa_service._sources_with_course(self.db, chunks, resource_map)
             prompt = qa_service.build_prompt(question, chunks, kb_desc, history)
             return prompt, notice, sources, scope

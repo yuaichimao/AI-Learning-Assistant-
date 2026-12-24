@@ -5,24 +5,21 @@
       <div class="stats" v-if="stats">
         <span class="tag">课程 {{ courses.length }} 门</span>
         <span class="tag">资料 {{ stats.resourceTotal }} 份</span>
-        <span class="tag">审批与处理中 {{ pendingCount }}</span>
+        <span class="tag green">已通过 {{ approvedCount }}</span>
+        <span class="tag warn">审批与处理中 {{ pendingCount }}</span>
+        <span class="tag red">未通过 {{ rejectedCount }}</span>
         <span class="tag">问答会话 {{ stats.conversationTotal }}</span>
         <span class="tag">AI 调用 {{ stats.aiCallTotal }} 次</span>
       </div>
 
       <div class="res-head">
         <h3 style="margin:0">课程资源管理</h3>
-        <button v-if="pendingCount" class="primary small" @click="aiReviewAll">AI 审批与处理全部（{{ pendingCount }}）</button>
       </div>
       <div class="crumb">
         <button class="link" @click="backToCourses">课程列表</button>
         <template v-if="selectedCourse">
           <span>/</span>
-          <button class="link" @click="backToChapters">{{ selectedCourse.name }}</button>
-        </template>
-        <template v-if="selectedChapter">
-          <span>/</span>
-          <span class="crumb-current">{{ selectedChapter.title }}</span>
+          <span class="crumb-current">{{ selectedCourse.name }}</span>
         </template>
       </div>
       <p class="msg">{{ error }}</p>
@@ -36,68 +33,70 @@
           <div class="course-meta">
             <span class="tag gray">{{ c.chapterCount }} 个章节</span>
             <span class="tag">{{ c.resourceCount }} 份资料</span>
-            <span v-if="c.pendingCount" class="tag red">审批与处理中 {{ c.pendingCount }}</span>
+            <span v-if="c.counts.approved" class="tag green">已通过 {{ c.counts.approved }}</span>
+            <span v-if="c.counts.pending" class="tag warn">审批与处理中 {{ c.counts.pending }}</span>
+            <span v-if="c.counts.rejected" class="tag red">未通过 {{ c.counts.rejected }}</span>
+          </div>
+          <div v-if="c.resourceCount" class="course-meta">
+            <span class="hint">{{ categoryLine(resources.filter(r => r.courseId === c.id)) }}</span>
           </div>
         </div>
         <div v-if="!courseCards.length" class="hint">暂无课程</div>
       </div>
 
-      <!-- 第二级：章节分类 -->
-      <template v-else-if="!selectedChapter">
-        <div class="row">
-          <button class="ghost small" @click="backToCourses">← 返回课程</button>
-          <strong>{{ selectedCourse.name }}的章节</strong>
-        </div>
-        <div class="chapter-list">
-          <div v-for="ch in chapters" :key="ch.id" class="chapter-row" @click="openChapter(ch)">
-            <div>
-              <strong>{{ ch.title }}</strong>
-              <span class="hint" style="margin-left:8px">共 {{ chapterResources(ch.id).length }} 份资料</span>
-            </div>
-            <div>
-              <span v-if="chapterPending(ch.id)" class="tag red">审批与处理中 {{ chapterPending(ch.id) }}</span>
-              <span class="arrow">进入 →</span>
-            </div>
-          </div>
-          <div v-for="tab in scopeTabs" :key="tab.id" class="chapter-row" @click="openScope(tab)">
-            <div>
-              <strong>{{ tab.title }}</strong>
-              <span class="hint" style="margin-left:8px">共 {{ scopeResources(tab.scope).length }} 份资料</span>
-            </div>
-            <div>
-              <span v-if="scopePending(tab.scope)" class="tag red">审批与处理中 {{ scopePending(tab.scope) }}</span>
-              <span class="arrow">进入 →</span>
-            </div>
-          </div>
-          <div v-if="!chapters.length" class="hint">该课程暂无章节</div>
-        </div>
-      </template>
-
-      <!-- 第三级：章节下的资源与审核 -->
+      <!-- 大章节与细分资料合并展示，可直接审核/删除 -->
       <template v-else>
-        <div class="row">
-          <button class="ghost small" @click="backToChapters">← 返回章节</button>
-          <strong>{{ selectedCourse.name }} / {{ selectedChapter.title }}</strong>
+        <div class="row" style="margin-top:2px; margin-bottom:6px">
+          <button class="ghost small" @click="backToCourses">← 返回课程</button>
+          <strong>{{ selectedCourse.name }} 的章节与资料</strong>
           <button class="ghost small" @click="loadResources">刷新</button>
+          <span class="hint">按章节/资料范围分组，细分资料直接列在对应章节下方</span>
         </div>
-        <div v-if="!chapterResources(selectedChapter.id).length" class="hint">该章节暂无资源</div>
-        <div v-for="r in chapterResources(selectedChapter.id)" :key="r.id" class="item">
-          <div class="res-line">
-            <strong>{{ r.title }}</strong>
-            <span class="tag">{{ r.categoryText || ({ courseware: '课件', textbook: '课本', exercise: '习题' }[r.category] || '课件') }}</span>
-            <span class="tag gray">{{ r.scopeText || '按章节' }}</span>
-            <span :class="['tag', r.status === 'approved' ? 'green' : r.status === 'rejected' ? 'red' : 'gray']">{{ statusText[r.status] || r.status }}</span>
-            <span class="hint">{{ r.fileType.toUpperCase() }} · 知识库版本 v{{ r.kbVersion }}</span>
+        <div class="filter-row">
+          <span class="hint">资料分类：</span>
+          <button v-for="opt in categoryOptions" :key="opt.value" class="filter-chip"
+                  :class="{ active: categoryFilter === opt.value }" @click="categoryFilter = opt.value">
+            {{ opt.label }}
+          </button>
+        </div>
+        <div v-if="!resourceSections.length" class="hint">当前分类下暂无资料</div>
+        <div v-for="sec in resourceSections" :key="sec.id" class="section-block">
+          <div class="section-head-row">
+            <div class="section-title-wrap">
+              <button class="section-toggle" @click="toggleSection(sec.id)" :title="collapsedSections[sec.id] ? '展开' : '收起'">
+                {{ collapsedSections[sec.id] ? '▸' : '▾' }}
+              </button>
+              <strong>{{ sec.title }}</strong>
+              <span class="hint" style="margin-left:8px">共 {{ sec.resources.length }} 份资料</span>
+              <span v-if="sec.categoryLine" class="hint" style="margin-left:8px">{{ sec.categoryLine }}</span>
+            </div>
+            <div class="row-tags">
+              <span v-if="sec.counts.approved" class="tag green">已通过 {{ sec.counts.approved }}</span>
+              <span v-if="sec.counts.pending" class="tag warn">审批与处理中 {{ sec.counts.pending }}</span>
+              <span v-if="sec.counts.rejected" class="tag red">未通过 {{ sec.counts.rejected }}</span>
+            </div>
           </div>
-          <div class="res-summary">{{ r.summary || (r.status === 'pending' ? '正文待审批与处理 Agent 提取' : '') }}</div>
-          <div v-if="r.status === 'rejected'" class="reject-reason">未通过理由：{{ displayReason(r.auditRemark) }}</div>
-          <div class="row" style="margin-bottom:0">
-            <template v-if="r.status === 'pending'">
-              <button class="primary small" @click="audit(r.id, 'approved')">通过并同步知识库</button>
-              <button class="danger small" @click="audit(r.id, 'rejected')">驳回</button>
-              <button class="ghost small" @click="aiReview(r)">AI 审批与处理</button>
-            </template>
-            <button class="danger small" @click="removeResource(r)">删除</button>
+          <div v-show="!collapsedSections[sec.id]" class="section-resources">
+            <div v-for="r in sec.resources" :key="r.id" class="res-row">
+              <div class="res-row-main">
+                <div class="res-line">
+                  <strong>{{ r.title }}</strong>
+                  <span class="tag">{{ r.categoryText || ({ courseware: '课件', textbook: '课本', exercise: '习题' }[r.category] || '课件') }}</span>
+                  <span class="tag gray">{{ r.scopeText || '按章节' }}</span>
+                  <span :class="['tag', statusClass(r.status)]">{{ statusText[r.status] || r.status }}</span>
+                  <span class="hint">{{ r.fileType.toUpperCase() }} · 知识库版本 v{{ r.kbVersion }}</span>
+                </div>
+                <div v-if="r.status === 'rejected'" class="reject-reason">未通过理由：{{ displayReason(r.auditRemark) }}</div>
+              </div>
+              <div class="res-actions">
+                <template v-if="r.status === 'pending'">
+                  <button class="primary small" @click="audit(r.id, 'approved')">通过并同步</button>
+                  <button class="danger small" @click="audit(r.id, 'rejected')">驳回</button>
+                  <button class="ghost small" @click="aiReview(r)">重新 AI 审批</button>
+                </template>
+                <button class="danger small" @click="removeResource(r)">删除</button>
+              </div>
+            </div>
           </div>
         </div>
       </template>
@@ -177,6 +176,7 @@
         <div class="log-actions">
           <span v-if="logFeedback" class="log-feedback">{{ logFeedback }}</span>
           <button class="ghost small" :disabled="logLoading" @click="loadLogs(true)">{{ logLoading ? '刷新中…' : '刷新日志' }}</button>
+          <button class="ghost small" :disabled="logLoading || !logs.length" @click="clearLogs">清空日志</button>
         </div>
       </div>
       <div v-if="!logs.length" class="hint">暂无调用记录</div>
@@ -184,6 +184,7 @@
         <span class="tag">{{ log.agentText || log.agent }}</span>
         <span class="tag gray">{{ log.userName || log.username || '未知用户' }}{{ log.userRoleText ? ' · ' + log.userRoleText : '' }}</span>
         <span class="tag gray">{{ log.sceneText || log.scene }}</span>
+        <span class="tag gray">{{ formatLogTime(log.createdAt) }}</span>
         <span>{{ log.provider }} / {{ log.model }}</span>
         <span class="tag" :class="log.status === 'ok' ? 'green' : 'red'">{{ log.status }}</span>
         <span>{{ log.latencyMs }} ms</span>
@@ -194,14 +195,13 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import http from '../api/http'
 
 const courses = ref([])
 const resources = ref([])
 const chapters = ref([])
 const selectedCourse = ref(null)
-const selectedChapter = ref(null)
 const stats = ref(null)
 const logs = ref([])
 const users = ref([])
@@ -216,11 +216,68 @@ const editingConfig = ref(false)
 const configSaving = ref(false)
 const configFeedback = ref('')
 const statusText = { pending: '审批与处理中', approved: '已通过', rejected: '未通过' }
-function displayReason(text) { return (text || '').replace(/^AI 审批与处理：/, '') || '未填写具体理由' }
+const categoryOptions = [
+  { value: '', label: '全部' },
+  { value: 'courseware', label: '课件' },
+  { value: 'textbook', label: '课本' },
+  { value: 'exercise', label: '习题' },
+]
+const categoryFilter = ref('')
+function displayReason(text) {
+  let t = (text || '').replace(/^AI 审批与处理：/, '').trim()
+  if (t.startsWith('{')) {
+    try {
+      const obj = JSON.parse(t)
+      if (obj && obj.reason) t = String(obj.reason)
+    } catch (e) {
+      const m = t.match(/"reason"\s*:\s*"([^"]*)/)
+      t = m ? m[1] : t.replace(/^\{.*?"reason"\s*:\s*"?/, '').replace(/["}]*$/, '')
+    }
+  }
+  return t || '未填写具体理由'
+}
+function formatLogTime(iso) {
+  if (!iso) return ''
+  const hasZone = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(iso)
+  const date = new Date(hasZone ? iso : iso + 'Z')
+  if (Number.isNaN(date.getTime())) return iso
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+function statusClass(s) { return s === 'approved' ? 'green' : s === 'rejected' ? 'red' : 'warn' }
+function statusCounts(list) {
+  const counts = { pending: 0, approved: 0, rejected: 0 }
+  for (const r of (list || [])) {
+    if (r.status in counts) counts[r.status] += 1
+    else counts.pending += 1
+  }
+  return counts
+}
+function categoryCounts(list) {
+  const counts = { courseware: 0, textbook: 0, exercise: 0 }
+  for (const r of (list || [])) {
+    const key = r.category || 'courseware'
+    if (key in counts) counts[key] += 1
+  }
+  return counts
+}
+function categoryLine(list) {
+  const counts = categoryCounts(list)
+  const parts = []
+  if (counts.courseware) parts.push(`课件 ${counts.courseware}`)
+  if (counts.textbook) parts.push(`课本 ${counts.textbook}`)
+  if (counts.exercise) parts.push(`习题 ${counts.exercise}`)
+  return parts.join(' · ')
+}
+function matchesCategory(r) {
+  return !categoryFilter.value || (r.category || 'courseware') === categoryFilter.value
+}
 const config = reactive({ provider: 'mock', model: 'deepseek-flash', baseUrl: '', apiKey: '', enabled: false, timeout: 90, webSearchEnabled: false, tavilyApiKey: '' })
 const savedConfig = reactive({ provider: 'mock', model: '', baseUrl: '', apiKey: '', hasApiKey: false, enabled: false, timeout: 90, webSearchEnabled: false, tavilyApiKey: '', hasTavilyKey: false })
 
 const pendingCount = computed(() => resources.value.filter(r => r.status === 'pending').length)
+const approvedCount = computed(() => resources.value.filter(r => r.status === 'approved').length)
+const rejectedCount = computed(() => resources.value.filter(r => r.status === 'rejected').length)
 const keyPlaceholder = computed(() => savedConfig.hasApiKey ? `当前已配置：${savedConfig.apiKey}（留空不修改）` : '请输入 API Key')
 const tavilyPlaceholder = computed(() => savedConfig.hasTavilyKey ? `当前已配置：${savedConfig.tavilyApiKey}（留空不修改）` : '请输入 Tavily API Key')
 const runtimeText = computed(() => {
@@ -233,33 +290,64 @@ const courseCards = computed(() => courses.value.map(c => {
     ...c,
     chapterCount: chaptersByCourse.value[c.id] || 0,
     resourceCount: list.length,
-    pendingCount: list.filter(r => r.status === 'pending').length,
+    counts: statusCounts(list),
+    categories: categoryCounts(list),
   }
 }))
 const chaptersByCourse = ref({})
 
-const scopeTabs = [
-  { id: '__course__', scope: 'course', title: '全课程/整本资料（不按章节）' },
-  { id: '__midterm__', scope: 'midterm', title: '期中资料（不按章节）' },
-  { id: '__final__', scope: 'final', title: '期末资料（不按章节）' },
-]
-function scopeResources(scope) {
+const SCOPE_TITLES = {
+  course: '全课程/整本资料（不按章节）',
+  midterm: '期中资料（不按章节）',
+  final: '期末资料（不按章节）',
+}
+const collapsedSections = ref({})
+function toggleSection(id) {
+  collapsedSections.value = { ...collapsedSections.value, [id]: !collapsedSections.value[id] }
+}
+function makeSection(id, title, list) {
+  return { id, title, resources: list, counts: statusCounts(list), categoryLine: categoryLine(list) }
+}
+// 大章节和章节下的细分资料合并展示；当前分类下没有资料的章节/范围自动隐藏
+const resourceSections = computed(() => {
   if (!selectedCourse.value) return []
-  return resources.value.filter(r => r.courseId === selectedCourse.value.id && (r.scope || (r.chapterId ? 'chapter' : 'course')) === scope)
+  const courseRes = resources.value.filter(r => r.courseId === selectedCourse.value.id && matchesCategory(r))
+  const sections = []
+  const chapterIds = new Set()
+  for (const ch of chapters.value) {
+    chapterIds.add(ch.id)
+    const list = courseRes.filter(r => r.chapterId === ch.id)
+    if (list.length) sections.push(makeSection(`ch:${ch.id}`, ch.title, list))
+  }
+  const orphan = new Map()
+  for (const r of courseRes) {
+    if (r.chapterId && !chapterIds.has(r.chapterId)) {
+      if (!orphan.has(r.chapterId)) orphan.set(r.chapterId, { title: r.chapterTitle || '未分章资料', list: [] })
+      orphan.get(r.chapterId).list.push(r)
+    }
+  }
+  for (const [id, val] of orphan) sections.push(makeSection(`orphan:${id}`, val.title, val.list))
+  for (const [scope, title] of Object.entries(SCOPE_TITLES)) {
+    const list = courseRes.filter(r => !r.chapterId && (r.scope || 'course') === scope)
+    if (list.length) sections.push(makeSection(`scope:${scope}`, title, list))
+  }
+  return sections
+})
+
+let pollTimer = null
+function stopPolling() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
 }
-function scopePending(scope) {
-  return scopeResources(scope).filter(r => r.status === 'pending').length
-}
-function chapterResources(chapterId) {
-  const tab = scopeTabs.find(x => x.id === chapterId)
-  if (tab) return scopeResources(tab.scope)
-  return resources.value.filter(r => r.chapterId === chapterId)
-}
-function openScope(tab) {
-  selectedChapter.value = { id: tab.id, title: tab.title }
-}
-function chapterPending(chapterId) {
-  return chapterResources(chapterId).filter(r => r.status === 'pending').length
+function startPolling() {
+  if (pollTimer) return
+  pollTimer = setInterval(async () => {
+    if (!resources.value.some(r => r.status === 'pending')) { stopPolling(); return }
+    try {
+      resources.value = await http.get('/admin/resources')
+      stats.value = await http.get('/statistics/learning')
+      if (!resources.value.some(r => r.status === 'pending')) stopPolling()
+    } catch (e) { /* ignore transient errors while polling */ }
+  }, 3000)
 }
 
 async function loadResources() {
@@ -267,6 +355,14 @@ async function loadResources() {
   try {
     resources.value = await http.get('/admin/resources')
     stats.value = await http.get('/statistics/learning')
+    if (resources.value.some(r => r.status === 'pending')) startPolling()
+    else stopPolling()
+    courses.value = await http.get('/courses')
+    if (selectedCourse.value && !courses.value.some(c => c.id === selectedCourse.value.id)) {
+      selectedCourse.value = null
+      chapters.value = []
+      message.value = '该课程资料已全部删除，空课程已自动移除'
+    }
     const map = {}
     await Promise.all(courses.value.map(async c => {
       const chs = await http.get(`/courses/${c.id}/chapters`)
@@ -282,24 +378,15 @@ async function loadResources() {
 async function openCourse(c) {
   error.value = ''
   selectedCourse.value = c
-  selectedChapter.value = null
+  categoryFilter.value = ''
   try {
     chapters.value = await http.get(`/courses/${c.id}/chapters`)
   } catch (e) { error.value = e.message }
 }
 
-function openChapter(ch) {
-  selectedChapter.value = ch
-}
-
 function backToCourses() {
   selectedCourse.value = null
-  selectedChapter.value = null
   chapters.value = []
-}
-
-function backToChapters() {
-  selectedChapter.value = null
 }
 
 async function audit(id, result) {
@@ -326,20 +413,6 @@ async function aiReview(r) {
     const resultText = data.status === 'approved' ? '通过' : '驳回'
     const webText = data.webSearchUsed ? '，已联网核查' : ''
     message.value = `AI 审批与处理：${resultText}${webText}（${data.reason}）`
-    await loadResources()
-    await loadLogs()
-  } catch (e) { error.value = e.message }
-}
-
-async function aiReviewAll() {
-  error.value = ''
-  message.value = ''
-  try {
-    const rows = await http.post('/admin/ai-review-pending')
-    const approved = (rows || []).filter(r => r.status === 'approved').length
-    const rejected = (rows || []).filter(r => r.status === 'rejected').length
-    const pending = (rows || []).filter(r => r.status === 'pending').length
-    message.value = `AI 批量审批与处理完成：通过 ${approved} 份，未通过 ${rejected} 份，仍审批与处理中 ${pending} 份`
     await loadResources()
     await loadLogs()
   } catch (e) { error.value = e.message }
@@ -446,6 +519,26 @@ async function loadUsers() {
   try { users.value = await http.get('/admin/users') } catch (e) { error.value = e.message }
 }
 
+async function clearLogs() {
+  if (logLoading.value || !logs.value.length) return
+  if (!window.confirm('确定清空全部 AI 调用日志吗？清空后不能恢复。')) return
+  logLoading.value = true
+  logFeedback.value = ''
+  error.value = ''
+  try {
+    const data = await http.delete('/admin/call-logs')
+    logs.value = []
+    logRefreshedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    const text = `已清空 ${data?.deleted ?? 0} 条`
+    logFeedback.value = text
+    setTimeout(() => { if (logFeedback.value === text) logFeedback.value = '' }, 2600)
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    logLoading.value = false
+  }
+}
+
 async function toggleUser(u) {
   if (u.id === currentUserId.value) return
   error.value = ''
@@ -467,10 +560,28 @@ onMounted(async () => {
     await loadUsers()
   } catch (e) { error.value = e.message }
 })
+onUnmounted(stopPolling)
 </script>
 
 <style scoped>
 .stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.filter-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 8px 0 10px; }
+.filter-chip { border: 1px solid #cbd5e1; background: #fff; color: #475569; border-radius: 14px; padding: 4px 13px; font-size: 12.5px; cursor: pointer; }
+.filter-chip:hover { border-color: #1f4e79; color: #1f4e79; }
+.filter-chip.active { background: #1f4e79; border-color: #1f4e79; color: #fff; }
+.row-tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.section-block { border: 1px solid #e6eef6; border-radius: 8px; margin-bottom: 8px; overflow: hidden; background: #fff; }
+.section-head-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 12px; background: #f7fafc; border-bottom: 1px solid #eef2f6; flex-wrap: wrap; }
+.section-title-wrap { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.section-toggle { border: 0; background: none; color: #1f4e79; cursor: pointer; font-size: 13px; padding: 0 2px; line-height: 1; }
+.section-resources { padding: 0 12px; }
+.res-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid #f0f4f8; }
+.res-row:last-child { border-bottom: 0; }
+.res-row-main { min-width: 0; flex: 1; }
+.res-actions { display: flex; gap: 5px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+.res-row .res-line strong { font-size: 13.5px; }
+.res-row .tag { font-size: 11.5px; padding: 1px 7px; }
+.res-row .reject-reason { font-size: 12.5px; margin-top: 3px; }
 .crumb { display: flex; gap: 8px; align-items: center; font-size: 14px; margin: 8px 0 12px; color: #64748b; }
 .link { border: 0; background: none; color: #1f4e79; cursor: pointer; padding: 0; font-size: 14px; }
 .link:hover { text-decoration: underline; }

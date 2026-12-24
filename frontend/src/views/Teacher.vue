@@ -3,7 +3,8 @@
     <h2>资料上传</h2>
     <div class="stats" v-if="stats">
       <span class="tag green">已通过资源 {{ stats.resourceApproved }}/{{ stats.resourceTotal }}</span>
-      <span class="tag">审批与处理中 {{ stats.resourcePending }}</span>
+      <span class="tag warn">审批与处理中 {{ stats.resourcePending }}</span>
+      <span class="tag red">未通过 {{ rejectedCount }}</span>
       <span class="tag gray">我的上传 {{ mine.length }} 份</span>
     </div>
 
@@ -26,7 +27,7 @@
       </li>
     </ul>
     <div class="row" style="margin-top:10px; margin-bottom:0">
-      <button class="primary" :disabled="uploading" @click="upload">{{ uploading ? '审批与处理 Agent 处理中…' : '上传（提交审批与处理）' }}</button>
+      <button class="primary" :disabled="uploading" @click="upload">{{ uploading ? `提交中（${uploadDone}/${uploadTotal}）…` : '上传（提交审批与处理）' }}</button>
     </div>
 
     <p class="msg">{{ error }}</p>
@@ -43,29 +44,44 @@
       </div>
       <div class="hint" style="margin-top:5px">索引状态：{{ r.indexStatus }} · 知识库版本 v{{ r.kbVersion }} · {{ r.fileType.toUpperCase() }}</div>
       <div v-if="r.status === 'rejected'" class="reject-reason">未通过理由：{{ displayReason(r.auditRemark) }}</div>
-      <div v-else-if="r.status === 'pending'" class="hint" style="margin-top:4px">正在等待审批与处理，通过后会自动切片写入课程 RAG 知识库。</div>
+      <div v-else-if="r.status === 'pending'" class="hint" style="margin-top:4px">系统正在自动审批与处理，通过后会自动切片写入课程 RAG 知识库。</div>
     </div>
 
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import http from '../api/http'
 
 const files = ref([])
 const fileInput = ref(null)
 const dragOver = ref(false)
 const uploading = ref(false)
+const uploadDone = ref(0)
+const uploadTotal = ref(0)
 const error = ref('')
 const message = ref('')
 const stats = ref(null)
 const mine = ref([])
 const statusText = { pending: '审批与处理中', approved: '已通过', rejected: '未通过' }
-function displayReason(text) { return (text || '').replace(/^AI 审批与处理：/, '') || '未填写具体理由' }
+const rejectedCount = computed(() => mine.value.filter(r => r.status === 'rejected').length)
+function displayReason(text) {
+  let t = (text || '').replace(/^AI 审批与处理：/, '').trim()
+  if (t.startsWith('{')) {
+    try {
+      const obj = JSON.parse(t)
+      if (obj && obj.reason) t = String(obj.reason)
+    } catch (e) {
+      const m = t.match(/"reason"\s*:\s*"([^"]*)/)
+      t = m ? m[1] : t.replace(/^\{.*?"reason"\s*:\s*"?/, '').replace(/["}]*$/, '')
+    }
+  }
+  return t || '未填写具体理由'
+}
 
 
-function statusClass(s) { return s === 'approved' ? 'green' : s === 'rejected' ? 'red' : 'gray' }
+function statusClass(s) { return s === 'approved' ? 'green' : s === 'rejected' ? 'red' : 'warn' }
 function openFilePicker() { fileInput.value?.click() }
 function isAllowedFile(f) { return /\.(pdf|pptx|docx|txt|md)$/i.test(f?.name || '') }
 function addFiles(list) {
@@ -78,12 +94,17 @@ function addFiles(list) {
   }
   const valid = incoming.filter(isAllowedFile)
   const keys = new Set(files.value.map(f => `${f.name}:${f.size}`))
+  const added = []
   for (const f of valid) {
     const key = `${f.name}:${f.size}`
     if (!keys.has(key)) {
-      files.value.push(f)
+      added.push(f)
       keys.add(key)
     }
+  }
+  if (added.length) {
+    // 新选择的文件放到列表最上面，避免每次新增都堆到最下面
+    files.value = [...added, ...files.value]
   }
 }
 function onFile(e) {
@@ -106,14 +127,39 @@ function formatSize(size) {
   return `${(size / 1024 / 1024).toFixed(1)} MB`
 }
 
+let pollTimer = null
+function stopPolling() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+}
+function startPolling() {
+  if (pollTimer) return
+  pollTimer = setInterval(async () => {
+    if (!mine.value.some(r => r.status === 'pending')) { stopPolling(); return }
+    await loadMine()
+  }, 2500)
+}
+
 async function loadMine() {
   try {
     mine.value = await http.get('/resources/mine')
     stats.value = await http.get('/statistics/learning')
+    if (mine.value.some(r => r.status === 'pending')) startPolling()
+    else stopPolling()
   } catch (e) { error.value = e.message }
 }
 
+let mineRefreshChain = Promise.resolve()
+function queueLoadMine() {
+  mineRefreshChain = mineRefreshChain.then(() => loadMine(), () => loadMine())
+  return mineRefreshChain
+}
 
+async function uploadOne(f) {
+  const form = new FormData()
+  form.append('files', f)
+  const data = await http.post('/resources', form)
+  return data?.items || (data ? [data] : [])
+}
 
 async function upload() {
   error.value = ''
@@ -123,21 +169,55 @@ async function upload() {
     return
   }
   uploading.value = true
-  const form = new FormData()
-  for (const f of files.value) form.append('files', f)
+  uploadDone.value = 0
+  uploadTotal.value = files.value.length
+  const pending = [...files.value]
+  const total = pending.length
+  let failed = 0
+  let lastError = ''
+  let cursor = 0
+
+  const worker = async () => {
+    while (true) {
+      const idx = cursor++
+      if (idx >= total) break
+      const f = pending[idx]
+      try {
+        const items = await uploadOne(f)
+        uploadDone.value += items.length || 1
+        files.value = files.value.filter(x => x !== f)
+        if (items.length) {
+          const ids = new Set(items.map(x => x.id))
+          mine.value = [...items, ...mine.value.filter(x => !ids.has(x.id))]
+        }
+        message.value = `正在提交：已完成 ${uploadDone.value}/${total} 个文件；完成的文件会立即出现在下方上传记录中`
+        await queueLoadMine()
+      } catch (e) {
+        failed += 1
+        lastError = e.message
+        error.value = `有 ${failed} 个文件提交失败：${lastError}`
+      }
+    }
+  }
+
   try {
-    const data = await http.post('/resources', form)
-    const items = data?.items || (data ? [data] : [])
-    message.value = `已提交 ${items.length} 个文件，审批与处理 Agent 已自动判断课程、章节、资料分类和知识点（必要时已自动新建课程/章节），等待审批与处理`
-    files.value = []
+    await Promise.all(Array.from({ length: Math.min(2, total) }, () => worker()))
+    await queueLoadMine()
+    if (uploadDone.value) {
+      message.value = `已提交 ${uploadDone.value} 个文件，审批与处理 Agent 已自动判断课程、章节、范围、分类和知识点；正在自动审批与处理，请稍后在“我的上传记录”查看状态`
+    }
     if (fileInput.value) fileInput.value.value = ''
-    await loadMine()
-  } catch (e) { error.value = e.message } finally { uploading.value = false }
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    uploading.value = false
+  }
 }
 
 onMounted(async () => {
   await loadMine()
 })
+onUnmounted(stopPolling)
 </script>
 
 <style scoped>

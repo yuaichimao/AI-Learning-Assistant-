@@ -88,16 +88,21 @@ def _course_structure(db: Session, course_id: str):
         .all()
     )
     rows = (
-        db.query(ResourceKnowledgePoint.knowledge_point_id, CourseResource.chapter_id)
+        db.query(ResourceKnowledgePoint.knowledge_point_id, CourseResource.chapter_id, CourseResource.category)
         .join(CourseResource, CourseResource.id == ResourceKnowledgePoint.resource_id)
         .join(Chapter, Chapter.id == CourseResource.chapter_id)
         .filter(Chapter.course_id == course_id)
         .all()
     )
+    chapter_rank = {c.id: (c.order_no if c.order_no is not None else 1, c.id) for c in chapters}
+    weights: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for kp_id, chapter_id, category in rows:
+        # 课件是章节知识点的主来源；习题/课本的关联只作辅助，避免单份错挂的习题把知识点带偏
+        weights[kp_id][chapter_id] += 100 if (category or "courseware") == "courseware" else 1
     kp_chapter: dict[str, str] = {}
-    for kp_id, chapter_id in rows:
-        if kp_id not in kp_chapter:
-            kp_chapter[kp_id] = chapter_id
+    for kp_id, chapter_counts in weights.items():
+        # 权重最高者优先；同权时按章节顺序取靠前章节，结果稳定
+        kp_chapter[kp_id] = max(chapter_counts.items(), key=lambda item: (item[1], -chapter_rank.get(item[0], (999, ""))[0]))[0]
     by_order = {c.order_no: c.id for c in chapters}
     for p in points:
         if p.id not in kp_chapter:
@@ -203,13 +208,35 @@ def _default_advice(selected_titles: list[str], items: list[dict], review_count:
 
 def _parse_agent_json(text: str) -> dict | None:
     raw = (text or "").strip()
-    start, end = raw.find("{"), raw.rfind("}")
-    if start < 0 or end <= start:
+    if not raw:
         return None
+    raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.S | re.I).strip()
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.I).strip()
     try:
-        return json.loads(raw[start:end + 1])
+        obj = json.loads(raw)
+        if isinstance(obj, dict):
+            return obj
     except Exception:
-        return None
+        pass
+    start, end = raw.find("{"), raw.rfind("}")
+    if start >= 0 and end > start:
+        try:
+            obj = json.loads(raw[start:end + 1])
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            pass
+    decoder = json.JSONDecoder()
+    for idx, ch in enumerate(raw):
+        if ch != "{":
+            continue
+        try:
+            obj, _ = decoder.raw_decode(raw, idx)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            continue
+    return None
 
 
 def _agent_plan(db: Session, course: Course, selected_titles: list[str], candidates: list[KnowledgePoint],

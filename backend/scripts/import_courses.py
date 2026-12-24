@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """清空数据库中的演示课程，并导入四门真实课程及其课件资料。"""
 import argparse
+import json
 import pathlib
 import re
 import shutil
@@ -99,7 +100,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default=r"D:\软件工程课设\材料提交\第XX小组\项目发布\便携版\后端\app.db")
     ap.add_argument("--backup-dir", default=r"D:\软件工程课设\01_历史归档")
+    ap.add_argument("--only", default="", help="只导入指定课程 ID，逗号分隔，如 CPP101,OS101,CO101")
     args = ap.parse_args()
+    only_ids = {x.strip().upper() for x in args.only.split(",") if x.strip()}
+    selected_courses = [c for c in COURSES if not only_ids or c["id"].upper() in only_ids]
 
     db_path = pathlib.Path(args.db)
     backup_dir = pathlib.Path(args.backup_dir)
@@ -110,7 +114,7 @@ def main():
 
     # 预先解析四门课程资料
     parsed = []
-    for c in COURSES:
+    for c in selected_courses:
         folder = pathlib.Path(c["path"])
         files = sorted([f for f in folder.iterdir() if f.suffix.lower() in {".pptx", ".pdf"}], key=natural_key)
         items = []
@@ -167,8 +171,8 @@ def main():
             ]
             f = item["file"]
             cur.execute(
-                "INSERT INTO course_resource (id, chapter_id, course_id, teacher_id, title, category, file_type, file_size, file_path, content, status, index_status, kb_version, created_at) "
-                "VALUES (?, ?, ?, ?, ?, 'courseware', ?, ?, ?, ?, 'approved', 'indexed', 1, CURRENT_TIMESTAMP)",
+                "INSERT INTO course_resource (id, chapter_id, course_id, teacher_id, title, category, scope, file_type, file_size, file_path, content, status, index_status, kb_version, created_at) "
+                "VALUES (?, ?, ?, ?, ?, 'courseware', 'chapter', ?, ?, ?, ?, 'approved', 'indexed', 1, CURRENT_TIMESTAMP)",
                 (r_id, ch_id, c["id"], teacher_id, item["title"], f.suffix.lower().lstrip("."), f.stat().st_size, str(f), item["text"]),
             )
             for j, kp in enumerate(kp_items, start=1):

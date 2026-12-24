@@ -101,9 +101,16 @@ def call_logs(db: Session = Depends(get_db), user: User = Depends(require_roles(
             "latencyMs": r.latency_ms,
             "status": r.status,
             "error": r.error,
-            "createdAt": r.created_at.isoformat() if r.created_at else "",
+            "createdAt": (r.created_at.isoformat() + "Z") if r.created_at else "",
         })
     return ok(data)
+
+
+@router.delete("/call-logs")
+def clear_call_logs(db: Session = Depends(get_db), user: User = Depends(require_roles("admin"))):
+    deleted = db.query(AICallLog).delete(synchronize_session=False)
+    db.commit()
+    return ok({"deleted": deleted}, "AI 调用日志已清空")
 
 
 @router.post("/resources/{resource_id}/ai-review")

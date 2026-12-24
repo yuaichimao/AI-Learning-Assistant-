@@ -2,6 +2,7 @@ import os
 
 os.environ["DATABASE_URL"] = "sqlite:///./test_app.db"
 os.environ["AUTO_SEED"] = "false"
+os.environ["AUTO_AI_REVIEW"] = "false"
 os.environ["LLM_ENABLED"] = "false"
 os.environ["LLM_API_KEY"] = ""
 os.environ["USE_CHROMA"] = "false"

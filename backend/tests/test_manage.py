@@ -85,6 +85,15 @@ def test_teacher_upload_records(client, headers):
     assert final["category"] == "exercise"
     assert all(x["courseId"] == "CS101" and x["status"] == "pending" for x in payload["items"])
 
+    # 课程简称也要归到已有课程，不能新建“数构”课程
+    alias_upload = client.post(
+        "/api/v1/resources", headers=headers["teacher"],
+        files=[("files", ("数构及其原理 第1章 线性表.txt", "数构及其原理第1章线性表：顺序表支持随机访问。".encode("utf-8"), "text/plain"))],
+    )
+    assert alias_upload.status_code == 200, alias_upload.text
+    alias_item = alias_upload.json()["data"]["items"][0]
+    assert alias_item["courseId"] == "CS101" and alias_item["courseName"] == "数据结构"
+
     # 不属于现有课程/章节的文件，由审批与处理 Agent 自动新建课程、章节和知识点
     new_course_upload = client.post(
         "/api/v1/resources", headers=headers["teacher"],
@@ -176,11 +185,12 @@ def test_teacher_courses_and_audit_records(client, headers):
     assert unrelated_review.status_code == 200
     assert unrelated_review.json()["data"]["status"] == "rejected"
 
+    # 审批与处理 Agent 不做重复检查，内容相同的资料也允许通过
     dup_upload = client.post("/api/v1/resources", headers=headers["teacher"],
                              data={"title": "AI 审批重复资源", "chapterId": "ch_1", "content": "线性表是有序数据元素的集合，支持插入删除和查找。"}).json()["data"]
     dup_review = client.post(f"/api/v1/admin/resources/{dup_upload['id']}/ai-review", headers=headers["admin"])
     assert dup_review.status_code == 200
-    assert dup_review.json()["data"]["status"] == "rejected"
+    assert dup_review.json()["data"]["status"] == "approved"
 
     bad_upload = client.post("/api/v1/resources", headers=headers["teacher"],
                              data={"title": "AI 审批驳回资源", "chapterId": "ch_1", "content": "本课程可以提供代考服务，加QQ联系。"}).json()["data"]

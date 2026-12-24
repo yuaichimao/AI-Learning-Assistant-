@@ -7,12 +7,13 @@ class Settings(BaseSettings):
     app_name: str = "AI课程学习助手"
     database_url: str = "sqlite:///./app.db"
     auto_seed: bool = True
+    auto_ai_review: bool = True
     jwt_secret: str = "dev-secret-change-in-production-2025120382"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 120
 
     upload_dir: str = "./uploads"
-    max_upload_mb: int = 10
+    max_upload_mb: int = 200
 
     llm_enabled: bool = False
     llm_api_key: str = ""

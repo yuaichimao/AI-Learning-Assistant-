@@ -1,3 +1,6 @@
+import threading
+import time
+
 from sqlalchemy import inspect, text
 
 from app.core.config import get_settings
@@ -170,6 +173,43 @@ def current_ai_runtime(db) -> dict:
         "api_key": settings.llm_api_key,
         "timeout": settings.llm_timeout,
     }
+
+
+_AUTO_REVIEW_WATCHER_STARTED = False
+_AUTO_REVIEW_WATCHER_LOCK = threading.Lock()
+
+
+def start_auto_review_watcher() -> None:
+    """后台定时检查遗留的待审资源：服务重启、后台线程中断等情况下自动补跑审批。"""
+    global _AUTO_REVIEW_WATCHER_STARTED
+    if not get_settings().auto_ai_review:
+        return
+    with _AUTO_REVIEW_WATCHER_LOCK:
+        if _AUTO_REVIEW_WATCHER_STARTED:
+            return
+        _AUTO_REVIEW_WATCHER_STARTED = True
+
+    def loop():
+        from app.core.database import SessionLocal
+        from app.models import CourseResource
+        from app.services import approval_process_service
+
+        time.sleep(3)
+        while True:
+            try:
+                db = SessionLocal()
+                try:
+                    rows = db.query(CourseResource.id).filter(CourseResource.status == "pending").all()
+                    pending_ids = [row[0] for row in rows]
+                finally:
+                    db.close()
+                if pending_ids:
+                    approval_process_service.auto_review_resources(pending_ids)
+            except Exception:
+                pass
+            time.sleep(20)
+
+    threading.Thread(target=loop, name="auto-review-watcher", daemon=True).start()
 
 
 def current_web_search_runtime(db) -> dict:

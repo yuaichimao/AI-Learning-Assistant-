@@ -88,6 +88,7 @@ button.small { padding: 5px 12px; font-size: 13px; }
 .hint { color: #8a98a8; font-size: 13px; }
 .tag { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; background: #eef4fa; color: #1f4e79; }
 .tag.green { background: #e8f7ee; color: #1e8449; }
+.tag.warn { background: #fff4e5; color: #9a5a00; }
 .tag.red { background: #fdeaea; color: #b91c1c; }
 .tag.gray { background: #eef1f4; color: #64748b; }
 .item { border-bottom: 1px solid #eef2f6; padding: 12px 0; }

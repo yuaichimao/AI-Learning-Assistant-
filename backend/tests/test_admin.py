@@ -118,9 +118,15 @@ def test_call_logs_and_statistics(client, headers):
     assert cs101["progress"] == 20
     assert client.get("/api/v1/statistics/students", headers=headers["student"]).status_code == 403
 
+    cleared = client.delete("/api/v1/admin/call-logs", headers=headers["admin"])
+    assert cleared.status_code == 200
+    assert cleared.json()["data"]["deleted"] >= 1
+    assert client.get("/api/v1/admin/call-logs", headers=headers["admin"]).json()["data"] == []
+
 
 def test_admin_endpoints_forbidden_for_student(client, headers):
     assert client.get("/api/v1/admin/call-logs", headers=headers["student"]).status_code == 403
+    assert client.delete("/api/v1/admin/call-logs", headers=headers["student"]).status_code == 403
     assert client.get("/api/v1/statistics/learning", headers=headers["student"]).status_code == 403
 
 

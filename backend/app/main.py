@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import admin, auth, courses, favorites, qa, recommend, resources, statistics
-from app.core.bootstrap import init_db
+from app.core.bootstrap import init_db, start_auto_review_watcher
 from app.core.errors import AppError
 from app.core.config import get_settings
 
@@ -17,6 +17,7 @@ from app.core.config import get_settings
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    start_auto_review_watcher()
     yield
 
 

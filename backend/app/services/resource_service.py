@@ -6,12 +6,20 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models import (
+    AIConversation,
     AuditRecord,
     Chapter,
+    ChapterTest,
+    ChatMessage,
     Course,
     CourseResource,
+    FAQ,
     Favorite,
+    Feedback,
     KnowledgePoint,
+    LearningPath,
+    LearningRecord,
+    PathItem,
     ResourceKnowledgePoint,
     User,
 )
@@ -79,6 +87,7 @@ def create_resource(
     category: str = "courseware",
     course_id: str | None = None,
     scope: str | None = None,
+    preprocessed: bool = False,
 ) -> CourseResource:
     if not title.strip():
         raise AppError("资源标题不能为空", 400)
@@ -107,7 +116,7 @@ def create_resource(
     if len(data) > settings.max_upload_mb * 1024 * 1024:
         raise AppError(f"文件超过 {settings.max_upload_mb}MB 限制", 400)
 
-    if data:
+    if data and not preprocessed:
         # 上传时先提取一份正文；提取失败也保留待处理状态，由审批与处理 Agent 说明理由。
         content, _ = process_file(ext, data, content or "")
     content = (content or "").strip()
@@ -185,11 +194,61 @@ def audit_resource(db: Session, admin: User, resource_id: str, result: str, rema
     }
 
 
+def _cleanup_course_if_empty(db: Session, course_id: str) -> bool:
+    """课程下所有资料都被删除后，自动清理空章节、知识点、学习数据和课程本身。"""
+    if not course_id:
+        return False
+    course = db.get(Course, course_id)
+    if not course:
+        return False
+    chapters = db.query(Chapter).filter(Chapter.course_id == course_id).all()
+    chapter_ids = [c.id for c in chapters]
+    remaining = db.query(CourseResource).filter(CourseResource.course_id == course_id).first()
+    if not remaining and chapter_ids:
+        remaining = db.query(CourseResource).filter(CourseResource.chapter_id.in_(chapter_ids)).first()
+    if remaining:
+        return False
+
+    kps = db.query(KnowledgePoint).filter(KnowledgePoint.course_id == course_id).all()
+    kp_ids = [k.id for k in kps]
+    conversations = db.query(AIConversation).filter(AIConversation.course_id == course_id).all()
+    conversation_ids = [c.id for c in conversations]
+    paths = db.query(LearningPath).filter(LearningPath.course_id == course_id).all()
+    path_ids = [p.id for p in paths]
+
+    if conversation_ids:
+        db.query(ChatMessage).filter(ChatMessage.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
+        db.query(AIConversation).filter(AIConversation.id.in_(conversation_ids)).delete(synchronize_session=False)
+    if path_ids:
+        db.query(PathItem).filter(PathItem.path_id.in_(path_ids)).delete(synchronize_session=False)
+        db.query(Feedback).filter(Feedback.target_type == "path", Feedback.target_id.in_(path_ids)).delete(synchronize_session=False)
+        db.query(Favorite).filter(Favorite.target_type == "path", Favorite.target_id.in_(path_ids)).delete(synchronize_session=False)
+        db.query(LearningPath).filter(LearningPath.id.in_(path_ids)).delete(synchronize_session=False)
+    db.query(ChapterTest).filter(ChapterTest.course_id == course_id).delete(synchronize_session=False)
+    if kp_ids:
+        db.query(PathItem).filter(PathItem.knowledge_point_id.in_(kp_ids)).delete(synchronize_session=False)
+        db.query(LearningRecord).filter(LearningRecord.knowledge_point_id.in_(kp_ids)).delete(synchronize_session=False)
+        db.query(ResourceKnowledgePoint).filter(ResourceKnowledgePoint.knowledge_point_id.in_(kp_ids)).delete(synchronize_session=False)
+        db.query(KnowledgePoint).filter(
+            KnowledgePoint.id.in_(kp_ids), KnowledgePoint.prerequisite_id.isnot(None)
+        ).update({KnowledgePoint.prerequisite_id: None}, synchronize_session=False)
+        db.query(KnowledgePoint).filter(KnowledgePoint.id.in_(kp_ids)).delete(synchronize_session=False)
+    if chapter_ids:
+        db.query(Chapter).filter(Chapter.id.in_(chapter_ids)).delete(synchronize_session=False)
+    db.query(FAQ).filter(FAQ.course_id == course_id).delete(synchronize_session=False)
+    db.query(Course).filter(Course.prerequisite_id == course_id).update({Course.prerequisite_id: None}, synchronize_session=False)
+    db.delete(course)
+    db.commit()
+    return True
+
+
 def delete_resource(db: Session, resource_id: str) -> dict:
     r = db.get(CourseResource, resource_id)
     if not r:
         raise AppError("资源不存在", 404)
     file_path = r.file_path
+    chapter = db.get(Chapter, r.chapter_id) if r.chapter_id else None
+    course_id = r.course_id or (chapter.course_id if chapter else "")
     if get_settings().use_chroma and r.status == "approved":
         try:
             from app.services.retrieval_service import RetrievalService, split_chunks
@@ -209,7 +268,8 @@ def delete_resource(db: Session, resource_id: str) -> dict:
             os.remove(file_path)
         except OSError:
             pass
-    return {"resourceId": resource_id}
+    course_removed = _cleanup_course_if_empty(db, course_id)
+    return {"resourceId": resource_id, "courseRemoved": course_removed}
 
 
 def serialize_resource(db: Session, r: CourseResource, with_content: bool = False) -> dict:
