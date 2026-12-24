@@ -175,7 +175,11 @@ def _best_chapter_by_content(db: Session, chapter_rows: list[Chapter], course_id
 
 def _relink_knowledge_points(db: Session, resource: CourseResource, course_id: str,
                              chapter_id: str, title: str, content: str) -> None:
-    from app.services.recommend_service import _course_structure
+    from app.services.recommend_service import _course_structure, _is_intro_title
+    chapter = db.get(Chapter, chapter_id) if chapter_id else None
+    if chapter is not None and _is_intro_title(chapter.title or ""):
+        db.query(ResourceKnowledgePoint).filter(ResourceKnowledgePoint.resource_id == resource.id).delete(synchronize_session=False)
+        return
     _, points, kp_chapter = _course_structure(db, course_id)
     text = f"{title}\n{(content or '')[:8000]}".lower()
     tokens = _placement_tokens(text)
@@ -200,7 +204,11 @@ def _relink_knowledge_points(db: Session, resource: CourseResource, course_id: s
 def _ensure_knowledge_points_aligned(db: Session, resource: CourseResource, course_id: str,
                                       chapter_id: str, title: str, content: str) -> None:
     """资源的关联知识点必须属于当前章节；发现跨章节误挂（或本来就无关联）时按正文重建。"""
-    from app.services.recommend_service import _course_structure
+    from app.services.recommend_service import _course_structure, _is_intro_title
+    chapter = db.get(Chapter, chapter_id) if chapter_id else None
+    if chapter is not None and _is_intro_title(chapter.title or ""):
+        db.query(ResourceKnowledgePoint).filter(ResourceKnowledgePoint.resource_id == resource.id).delete(synchronize_session=False)
+        return
     _, points, kp_chapter = _course_structure(db, course_id)
     chapter_kp_ids = {kp.id for kp in points if kp_chapter.get(kp.id) == chapter_id}
     current = [x.knowledge_point_id for x in db.query(ResourceKnowledgePoint).filter(

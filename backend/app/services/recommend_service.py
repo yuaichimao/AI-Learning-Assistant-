@@ -147,7 +147,8 @@ def get_profile(db: Session, user, course_id: str) -> dict:
     summary = {"total": 0, "todo": 0, "review": 0, "mastered": 0}
     for ch in chapters:
         kp_views = []
-        for p in sorted(groups.get(ch.id, []), key=lambda x: (x.order_no or 1, x.id)):
+        chapter_points = [] if _is_intro_title(ch.title) else sorted(groups.get(ch.id, []), key=lambda x: (x.order_no or 1, x.id))
+        for p in chapter_points:
             m = mastery.get(p.id, 0)
             state = _mastery_state(m)
             summary["total"] += 1

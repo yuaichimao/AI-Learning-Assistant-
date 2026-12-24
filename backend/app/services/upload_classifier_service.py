@@ -16,7 +16,7 @@ from app.providers import MockProvider, ProviderError
 from app.services import qa_service, resource_service
 from app.services.ai_log_service import log_ai_call
 from app.services.document_processor import process_file
-from app.services.recommend_service import _course_structure, _parse_agent_json
+from app.services.recommend_service import _course_structure, _is_intro_title, _parse_agent_json
 from app.services.retrieval_service import STOP_TOKENS, tokenize
 
 
@@ -878,25 +878,28 @@ def classify_and_create_uploads(db: Session, teacher: User, files: list[dict],
                 rule["chapterId"] = chapter.id
         else:
             chapter = None
-        # 知识点必须落在资源所属章节内；新章节或空章节不能用别的章节知识点凑数
-        if chapter is not None:
-            allowed_kp_ids = {kp.id for kp in chapter_kps.get(chapter.id, [])}
-        else:
-            allowed_kp_ids = {kp.id for kp in kps}
+        # 课程说明/前言等说明章节不参与学习路径，也不创建或关联知识点
+        kp_ids = []
+        if not (chapter is not None and _is_intro_title(chapter.title or "")):
+            # 知识点必须落在资源所属章节内；新章节或空章节不能用别的章节知识点凑数
+            if chapter is not None:
+                allowed_kp_ids = {kp.id for kp in chapter_kps.get(chapter.id, [])}
+            else:
+                allowed_kp_ids = {kp.id for kp in kps}
 
-        def _kp_ok(value) -> bool:
-            kp = kp_map.get(str(value))
-            return bool(kp and kp.course_id == course.id and kp.id in allowed_kp_ids)
+            def _kp_ok(value) -> bool:
+                kp = kp_map.get(str(value))
+                return bool(kp and kp.course_id == course.id and kp.id in allowed_kp_ids)
 
-        kp_ids = [str(x) for x in (row.get("knowledgePointIds") or []) if _kp_ok(x)]
-        if not kp_ids:
-            kp_ids = [x for x in rule["knowledgePointIds"] if _kp_ok(x)]
-        if not kp_ids:
-            new_kp_names = row.get("newKnowledgePoints") or rule.get("newKnowledgePoints") or []
-            if not isinstance(new_kp_names, list):
-                new_kp_names = [new_kp_names]
-            if new_kp_names:
-                kp_ids = _find_or_create_kps(db, course, [str(x) for x in new_kp_names][:5], kp_map)
+            kp_ids = [str(x) for x in (row.get("knowledgePointIds") or []) if _kp_ok(x)]
+            if not kp_ids:
+                kp_ids = [x for x in rule["knowledgePointIds"] if _kp_ok(x)]
+            if not kp_ids:
+                new_kp_names = row.get("newKnowledgePoints") or rule.get("newKnowledgePoints") or []
+                if not isinstance(new_kp_names, list):
+                    new_kp_names = [new_kp_names]
+                if new_kp_names:
+                    kp_ids = _find_or_create_kps(db, course, [str(x) for x in new_kp_names][:5], kp_map)
         title = str(row.get("title") or "").strip()[:120] or rule["title"]
         if existing_resources is not None and idx < len(existing_resources) and existing_resources[idx] is not None:
             resource = existing_resources[idx]
