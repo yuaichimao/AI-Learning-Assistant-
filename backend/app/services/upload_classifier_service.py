@@ -420,6 +420,28 @@ def _chapter_from_filename(filename: str) -> str:
     return m.group(1).strip()[:120] if m else ""
 
 
+def _chapter_topic(text: str) -> str:
+    s = re.sub(r"第\s*[0-9一二三四五六七八九十百]+\s*章", "", text or "")
+    s = re.sub(r"[\s（）()\[\]【】《》._\-—·:：]", "", s).lower()
+    s = re.sub(r"(课件|课本|习题|参考答案|答案|资料)$", "", s)
+    return s
+
+
+def _chapter_titles_match(a: str, b: str) -> bool:
+    """章节标题匹配：章号相同且主题一致，或去掉“第X章”后主题相同。"""
+    na, nb = _norm_name(a), _norm_name(b)
+    if na and na == nb:
+        return True
+    ta, tb = _chapter_topic(a), _chapter_topic(b)
+    if ta and tb:
+        if ta == tb:
+            return True
+        if len(ta) >= 2 and len(tb) >= 2 and (ta in tb or tb in ta):
+            return True
+    ka, kb = _chapter_key(a), _chapter_key(b)
+    return bool(ka and kb and ka == kb and (not ta or not tb))
+
+
 def _title_from_filename(filename: str) -> str:
     stem = re.sub(r"\.[^.]+$", "", filename or "").strip()
     stem = re.sub(r"^\s*\d+\s*[\.、_\-—]?\s*", "", stem).strip()
@@ -552,7 +574,7 @@ def _find_or_create_chapter(db: Session, course: Course, title: str, chapter_map
         for ch in rows:
             chapter_map[ch.id] = ch
         for ch in rows:
-            if _norm_name(ch.title) == norm:
+            if _chapter_titles_match(ch.title or "", clean):
                 return ch
         chapter = Chapter(
             id=f"ch_{uuid.uuid4().hex[:10]}",
@@ -625,30 +647,26 @@ def _rule_confident(rule: dict, courses, chapters, item: dict) -> bool:
             return False
         if (chapter.title or "").lower() in lower:
             return True
-        name_key, title_key = _chapter_key(stem), _chapter_key(chapter.title or "")
-        return bool(name_key and title_key and name_key == title_key)
+        file_chapter = _chapter_from_filename(filename)
+        return bool(file_chapter and _chapter_titles_match(chapter.title or "", file_chapter))
     if (rule.get("scope") or "chapter") in {"course", "midterm", "final"}:
         name = _norm_name(course.name)
         return bool(name and name in _norm_name(stem))
     return False
 
 
-_UPLOAD_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="upload-classify")
+_CLASSIFY_POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="upload-classify")
+_APPROVAL_POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="upload-approve")
 
 
-def _process_uploaded_resources(resource_ids: list[str], teacher_id: str) -> None:
-    """后台把占位资源分类并接续自动审批；页面退出也不影响服务端继续处理。"""
+def _process_uploaded_resource(resource_id: str, teacher_id: str) -> None:
+    """单个文件一路：分类完成后立刻交给 3 路审批池。"""
     db = SessionLocal()
+    ready = False
     try:
         teacher = db.get(User, teacher_id)
-        if not teacher:
-            return
-        resources = []
-        payloads = []
-        for rid in resource_ids:
-            r = db.get(CourseResource, rid)
-            if not r or (r.course_id or ""):
-                continue
+        r = db.get(CourseResource, resource_id)
+        if teacher and r and not (r.course_id or ""):
             data = b""
             if r.file_path and os.path.isfile(r.file_path):
                 try:
@@ -657,25 +675,35 @@ def _process_uploaded_resources(resource_ids: list[str], teacher_id: str) -> Non
                 except OSError:
                     data = b""
             filename = f"{r.title}.{r.file_type or 'txt'}"
-            payloads.append({"filename": filename, "data": data, "content": ""})
-            resources.append(r)
-        if payloads:
-            classify_and_create_uploads(db, teacher, payloads, existing_resources=resources)
-    except Exception:
-        pass
+            try:
+                classify_and_create_uploads(
+                    db, teacher,
+                    [{"filename": filename, "data": data, "content": ""}],
+                    existing_resources=[r],
+                )
+            except Exception:
+                pass
+            db.expire_all()
+            r = db.get(CourseResource, resource_id)
+            ready = bool(r and r.course_id)
     finally:
         db.close()
+    if ready:
+        _APPROVAL_POOL.submit(_approve_uploaded_resource, resource_id, teacher_id)
+
+
+def _approve_uploaded_resource(resource_id: str, teacher_id: str) -> None:
     try:
         from app.services import approval_process_service
-        approval_process_service.auto_review_resources(list(resource_ids), teacher_id)
+        approval_process_service.auto_review_resources([resource_id], teacher_id)
     except Exception:
         pass
 
 
 def submit_upload_processing(resource_ids: list[str], teacher_id: str) -> None:
-    ids = [rid for rid in (resource_ids or []) if rid]
-    if ids:
-        _UPLOAD_POOL.submit(_process_uploaded_resources, ids, teacher_id)
+    for rid in (resource_ids or []):
+        if rid:
+            _CLASSIFY_POOL.submit(_process_uploaded_resource, rid, teacher_id)
 
 
 def classify_and_create_uploads(db: Session, teacher: User, files: list[dict],
@@ -774,19 +802,19 @@ def classify_and_create_uploads(db: Session, teacher: User, files: list[dict],
             file_chapter = _chapter_from_filename(item["filename"])
             file_key = _chapter_key(file_chapter)
             ch = chapter_map.get(raw_ch)
-            if file_key and ch and _chapter_key(ch.title) != file_key:
-                # 模型选中的现有章节与文件名中的章号不一致时，以文件名中的章节为准
+            if file_chapter and ch and not _chapter_titles_match(ch.title or "", file_chapter):
+                # 模型选中的现有章节与文件名中的章节标题不一致时（章号相同但主题不同也算不一致），以文件名为准
                 ch = None
             if ch and ch.course_id == course.id:
                 chapter = ch
-            elif file_key:
+            elif file_chapter:
                 chapter = next(
                     (c for c in chapter_map.values()
-                     if c.course_id == course.id and _chapter_key(c.title) == file_key),
+                     if c.course_id == course.id and _chapter_titles_match(c.title or "", file_chapter)),
                     None,
                 )
             if chapter is None and rule_chapter and rule_chapter.course_id == course.id:
-                if not file_key or _chapter_key(rule_chapter.title) == file_key:
+                if not file_chapter or _chapter_titles_match(rule_chapter.title or "", file_chapter):
                     chapter = rule_chapter
             if chapter is None:
                 existing_course_chapters = [c for c in chapter_map.values() if c.course_id == course.id]

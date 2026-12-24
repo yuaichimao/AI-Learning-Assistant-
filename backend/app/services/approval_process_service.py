@@ -220,7 +220,9 @@ def _apply_placement(db: Session, resource: CourseResource, course: Course, chap
     if not chapter_rows:
         return changed
     if not (resource.chapter_id or (resource.scope or "chapter") == "chapter"):
-        return changed
+        # 自测题/习题即使被上传分类误设成“全课程/期中/期末”，审批后仍可按正文归到合适章节
+        if (resource.category or "courseware") != "exercise":
+            return changed
     valid = {c.id: c for c in chapter_rows}
     target_id = chapter_hint if chapter_hint in valid else ""
     if not target_id:
@@ -515,8 +517,8 @@ def auto_review_resources(resource_ids: list[str], actor_id: str | None = None) 
     if not claimed:
         return []
     try:
-        # 审批大部分时间在等待模型/联网，4 路并发在 SQLite 下也能明显缩短批量处理时间
-        with ThreadPoolExecutor(max_workers=min(4, len(claimed))) as pool:
+        # 审批大部分时间在等待模型/联网，3 路并发在 SQLite 下也能缩短批量处理时间并减少模型超时
+        with ThreadPoolExecutor(max_workers=min(3, len(claimed))) as pool:
             futures = [pool.submit(_review_one, rid, title, aid) for rid, title, aid in claimed]
             return [f.result() for f in futures]
     finally:
@@ -535,7 +537,7 @@ def ai_review_pending(db: Session, admin: User) -> list[dict]:
     tasks = [(r.id, r.title) for r in rows]
     if not tasks:
         return []
-    # 最多 4 个并发，每个线程使用独立数据库会话，避免共享 Session。
-    with ThreadPoolExecutor(max_workers=min(4, len(tasks))) as pool:
+    # 最多 3 个并发，每个线程使用独立数据库会话，避免共享 Session。
+    with ThreadPoolExecutor(max_workers=min(3, len(tasks))) as pool:
         futures = [pool.submit(_review_one, rid, title, admin.id) for rid, title in tasks]
         return [f.result() for f in futures]
