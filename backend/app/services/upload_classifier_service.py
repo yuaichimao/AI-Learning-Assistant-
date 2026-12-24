@@ -1,6 +1,7 @@
 """审批与处理 Agent 的上传预分类：自动判断文件所属课程、章节、资料分类和知识点。"""
 import re
 import time
+import threading
 import uuid
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session, load_only
 
 from app.core.database import SessionLocal
 from app.core.errors import AppError
-from app.models import Chapter, Course, CourseResource, KnowledgePoint, User
+from app.models import Chapter, Course, CourseResource, KnowledgePoint, ResourceKnowledgePoint, User
 from app.providers import MockProvider, ProviderError
 from app.services import qa_service, resource_service
 from app.services.ai_log_service import log_ai_call
@@ -35,6 +36,9 @@ def _category_from_text(text: str, stem: str = "") -> str:
 
 def _tokens(text: str) -> set[str]:
     return {x for x in tokenize(text or "") if x not in STOP_TOKENS}
+
+
+_CREATE_LOCK = threading.RLock()
 
 
 def _catalog(db: Session):
@@ -502,22 +506,31 @@ def _canonical_new_course_name(name: str) -> str:
 def _find_or_create_course(db: Session, name: str, course_map: dict,
                            context_text: str = "", user_id: str = ""):
     clean = (name or "").strip()[:80] or "未命名课程"
-    existing = _find_existing_course_by_name(clean, course_map)
-    if existing is not None:
-        return existing
-    matched = _semantic_match_course(db, clean, context_text, course_map, user_id)
-    if matched is not None:
-        return matched
-    cid = f"C{uuid.uuid4().hex[:6].upper()}"
-    while cid in course_map:
+    with _CREATE_LOCK:
+        # 多个文件并发上传时，先结束旧读取事务并重新读取课程，避免同时创建同名课程
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        fresh_courses = db.query(Course).order_by(Course.id).all()
+        course_map.clear()
+        course_map.update({c.id: c for c in fresh_courses})
+        existing = _find_existing_course_by_name(clean, course_map)
+        if existing is not None:
+            return existing
+        matched = _semantic_match_course(db, clean, context_text, course_map, user_id)
+        if matched is not None:
+            return matched
         cid = f"C{uuid.uuid4().hex[:6].upper()}"
-    create_name = _canonical_new_course_name(clean)
-    course = Course(id=cid, name=create_name, description=f"由审批与处理 Agent 根据上传资料自动创建：{create_name}", credit=2.0)
-    db.add(course)
-    db.commit()
-    db.refresh(course)
-    course_map[course.id] = course
-    return course
+        while cid in course_map:
+            cid = f"C{uuid.uuid4().hex[:6].upper()}"
+        create_name = _canonical_new_course_name(clean)
+        course = Course(id=cid, name=create_name, description=f"由审批与处理 Agent 根据上传资料自动创建：{create_name}", credit=2.0)
+        db.add(course)
+        db.commit()
+        db.refresh(course)
+        course_map[course.id] = course
+        return course
 
 
 def _chapter_max_order(db: Session, course_id: str) -> int:
@@ -527,50 +540,60 @@ def _chapter_max_order(db: Session, course_id: str) -> int:
 
 def _find_or_create_chapter(db: Session, course: Course, title: str, chapter_map: dict):
     clean = (title or "").strip()[:128] or "第1章 课程内容"
+    course_id = course.id
     norm = _norm_name(clean)
-    rows = db.query(Chapter).filter(Chapter.course_id == course.id).all()
-    for ch in rows:
-        if _norm_name(ch.title) == norm:
+    with _CREATE_LOCK:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        rows = db.query(Chapter).filter(Chapter.course_id == course_id).order_by(Chapter.order_no, Chapter.id).all()
+        for ch in rows:
             chapter_map[ch.id] = ch
-            return ch
-    chapter = Chapter(
-        id=f"ch_{uuid.uuid4().hex[:10]}",
-        course_id=course.id,
-        title=clean,
-        order_no=_chapter_max_order(db, course.id) + 1,
-    )
-    db.add(chapter)
-    db.commit()
-    db.refresh(chapter)
-    chapter_map[chapter.id] = chapter
-    return chapter
+        for ch in rows:
+            if _norm_name(ch.title) == norm:
+                return ch
+        chapter = Chapter(
+            id=f"ch_{uuid.uuid4().hex[:10]}",
+            course_id=course_id,
+            title=clean,
+            order_no=_chapter_max_order(db, course_id) + 1,
+        )
+        db.add(chapter)
+        db.commit()
+        db.refresh(chapter)
+        chapter_map[chapter.id] = chapter
+        return chapter
 
 
 def _find_or_create_kps(db: Session, course: Course, names: list[str], kp_map: dict) -> list[str]:
-    existing = db.query(KnowledgePoint).filter(KnowledgePoint.course_id == course.id).all()
-    by_name = {_norm_name(kp.name): kp for kp in existing}
-    next_order = max([kp.order_no or 0 for kp in existing] + [0]) + 1
+    course_id = course.id
     ids = []
-    for name in names or []:
-        clean = str(name or "").strip()[:100]
-        if not clean:
-            continue
-        found = by_name.get(_norm_name(clean))
-        if not found:
-            found = KnowledgePoint(
-                id=f"kp_{uuid.uuid4().hex[:10]}",
-                course_id=course.id,
-                name=clean,
-                difficulty=2,
-                order_no=next_order,
-            )
-            next_order += 1
-            db.add(found)
-            db.commit()
-            db.refresh(found)
-            by_name[_norm_name(clean)] = found
-        kp_map[found.id] = found
-        ids.append(found.id)
+    with _CREATE_LOCK:
+        for name in names or []:
+            clean = str(name or "").strip()[:100]
+            if not clean:
+                continue
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            existing = db.query(KnowledgePoint).filter(KnowledgePoint.course_id == course_id).all()
+            found = next((kp for kp in existing if _norm_name(kp.name) == _norm_name(clean)), None)
+            if not found:
+                next_order = max([kp.order_no or 0 for kp in existing] + [0]) + 1
+                found = KnowledgePoint(
+                    id=f"kp_{uuid.uuid4().hex[:10]}",
+                    course_id=course_id,
+                    name=clean,
+                    difficulty=2,
+                    order_no=next_order,
+                )
+                db.add(found)
+                db.commit()
+                db.refresh(found)
+            kp_map[found.id] = found
+            ids.append(found.id)
     return ids
 
 
@@ -609,7 +632,8 @@ def _rule_confident(rule: dict, courses, chapters, item: dict) -> bool:
     return False
 
 
-def classify_and_create_uploads(db: Session, teacher: User, files: list[dict]):
+def classify_and_create_uploads(db: Session, teacher: User, files: list[dict],
+                                 existing_resources: list[CourseResource] | None = None):
     if not files:
         raise AppError("请选择要上传的文件", 400)
     courses, chapters, kps, kp_chapter, resources = _catalog(db)
@@ -779,10 +803,27 @@ def classify_and_create_uploads(db: Session, teacher: User, files: list[dict]):
             if new_kp_names:
                 kp_ids = _find_or_create_kps(db, course, [str(x) for x in new_kp_names][:5], kp_map)
         title = str(row.get("title") or "").strip()[:120] or rule["title"]
-        resource = resource_service.create_resource(
-            db, teacher, title, chapter.id if chapter else None,
-            item["filename"], item["data"], item.get("content") or "", kp_ids[:5], category, course.id, scope,
-            preprocessed=True,
-        )
+        if existing_resources is not None and idx < len(existing_resources) and existing_resources[idx] is not None:
+            resource = existing_resources[idx]
+            resource.title = title
+            resource.category = category
+            resource.scope = scope
+            resource.course_id = course.id
+            resource.chapter_id = chapter.id if chapter else None
+            resource.chapter = chapter
+            resource.content = item.get("content") or ""
+            db.query(ResourceKnowledgePoint).filter(
+                ResourceKnowledgePoint.resource_id == resource.id
+            ).delete(synchronize_session=False)
+            for kp_id in kp_ids[:5]:
+                db.add(ResourceKnowledgePoint(resource_id=resource.id, knowledge_point_id=kp_id))
+            db.commit()
+            db.refresh(resource)
+        else:
+            resource = resource_service.create_resource(
+                db, teacher, title, chapter.id if chapter else None,
+                item["filename"], item["data"], item.get("content") or "", kp_ids[:5], category, course.id, scope,
+                preprocessed=True,
+            )
         created.append(resource)
     return created

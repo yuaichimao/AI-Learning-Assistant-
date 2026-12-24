@@ -39,7 +39,7 @@
       <div class="res-line">
         <strong>{{ r.title }}</strong>
         <span class="tag">{{ r.categoryText || ({ courseware: '课件', textbook: '课本', exercise: '习题' }[r.category] || '课件') }}</span>
-        <span class="tag">{{ r.courseName }} · {{ r.chapterTitle }}</span>
+        <span class="tag">{{ r.courseName ? `${r.courseName} · ${r.chapterTitle}` : '正在识别课程与章节…' }}</span>
         <span :class="['tag', statusClass(r.status)]">{{ statusText[r.status] || r.status }}</span>
       </div>
       <div class="hint" style="margin-top:5px">索引状态：{{ r.indexStatus }} · 知识库版本 v{{ r.kbVersion }} · {{ r.fileType.toUpperCase() }}</div>

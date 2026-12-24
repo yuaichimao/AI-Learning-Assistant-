@@ -490,7 +490,12 @@ def auto_review_resources(resource_ids: list[str], actor_id: str | None = None) 
     try:
         rows = (
             db.query(CourseResource)
-            .filter(CourseResource.id.in_(resource_ids), CourseResource.status == "pending")
+            .filter(
+                CourseResource.id.in_(resource_ids),
+                CourseResource.status == "pending",
+                CourseResource.course_id.isnot(None),
+                CourseResource.course_id != "",
+            )
             .order_by(CourseResource.created_at)
             .all()
         )

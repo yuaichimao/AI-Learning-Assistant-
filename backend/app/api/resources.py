@@ -92,7 +92,21 @@ def upload_resource(
     # 教师端只需选择/拖拽文件：课程、章节、分类和知识点由审批与处理 Agent 自动判断
     if uploads and not chapterId:
         payloads = [{"filename": f.filename, "data": f.file.read()} for f in uploads]
-        created = upload_classifier_service.classify_and_create_uploads(db, user, payloads)
+        # 先落“待识别”记录，教师端在分类完成前也能看到提交记录
+        placeholders = []
+        try:
+            for p in payloads:
+                placeholders.append(resource_service.create_pending_upload(db, user, p["filename"], p["data"]))
+            created = upload_classifier_service.classify_and_create_uploads(
+                db, user, payloads, existing_resources=placeholders,
+            )
+        except Exception:
+            for r in placeholders:
+                try:
+                    resource_service.delete_resource(db, r.id)
+                except Exception:
+                    pass
+            raise
         items = [resource_service.serialize_resource(db, r) for r in created]
         schedule_auto_review(created)
         return ok({"items": items, "count": len(items)}, f"已提交 {len(items)} 个文件，正在自动审批与处理，请稍后在“我的上传记录”查看状态")

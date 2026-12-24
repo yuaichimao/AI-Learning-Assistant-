@@ -199,7 +199,11 @@ def start_auto_review_watcher() -> None:
             try:
                 db = SessionLocal()
                 try:
-                    rows = db.query(CourseResource.id).filter(CourseResource.status == "pending").all()
+                    rows = db.query(CourseResource.id).filter(
+                        CourseResource.status == "pending",
+                        CourseResource.course_id.isnot(None),
+                        CourseResource.course_id != "",
+                    ).all()
                     pending_ids = [row[0] for row in rows]
                 finally:
                     db.close()

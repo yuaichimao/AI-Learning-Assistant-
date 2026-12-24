@@ -160,6 +160,43 @@ def create_resource(
     return resource
 
 
+def create_pending_upload(db: Session, teacher: User, file_name: str, file_bytes: bytes | None) -> CourseResource:
+    """先落一条待识别资源，让教师端在分类/审批完成前就能看到提交记录。"""
+    ext = (file_name.rsplit(".", 1)[-1].lower() if file_name and "." in file_name else "txt")
+    if ext not in ALLOWED_EXT:
+        raise AppError("仅支持 pdf、ppt、pptx、docx、txt、md 格式", 400)
+    settings = get_settings()
+    data = file_bytes or b""
+    if len(data) > settings.max_upload_mb * 1024 * 1024:
+        raise AppError(f"文件超过 {settings.max_upload_mb}MB 限制", 400)
+    os.makedirs(settings.upload_dir, exist_ok=True)
+    stored = f"{uuid.uuid4().hex}.{ext}"
+    path = os.path.join(settings.upload_dir, stored)
+    if data:
+        with open(path, "wb") as fh:
+            fh.write(data)
+    stem = (file_name.rsplit(".", 1)[0] if "." in file_name else file_name) or "未命名资料"
+    resource = CourseResource(
+        id=f"r_{uuid.uuid4().hex[:10]}",
+        chapter_id=None,
+        course_id="",
+        teacher_id=teacher.id,
+        title=stem[:120],
+        category="courseware",
+        scope="course",
+        file_type=ext,
+        file_size=len(data),
+        file_path=path,
+        content="",
+        status="pending",
+        index_status="not_indexed",
+    )
+    db.add(resource)
+    db.commit()
+    db.refresh(resource)
+    return resource
+
+
 def audit_resource(db: Session, admin: User, resource_id: str, result: str, remark: str = "") -> dict:
     resource = db.get(CourseResource, resource_id)
     if not resource:
