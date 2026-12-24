@@ -1,4 +1,5 @@
 """审批与处理 Agent 的上传预分类：自动判断文件所属课程、章节、资料分类和知识点。"""
+import os
 import re
 import time
 import threading
@@ -630,6 +631,51 @@ def _rule_confident(rule: dict, courses, chapters, item: dict) -> bool:
         name = _norm_name(course.name)
         return bool(name and name in _norm_name(stem))
     return False
+
+
+_UPLOAD_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="upload-classify")
+
+
+def _process_uploaded_resources(resource_ids: list[str], teacher_id: str) -> None:
+    """后台把占位资源分类并接续自动审批；页面退出也不影响服务端继续处理。"""
+    db = SessionLocal()
+    try:
+        teacher = db.get(User, teacher_id)
+        if not teacher:
+            return
+        resources = []
+        payloads = []
+        for rid in resource_ids:
+            r = db.get(CourseResource, rid)
+            if not r or (r.course_id or ""):
+                continue
+            data = b""
+            if r.file_path and os.path.isfile(r.file_path):
+                try:
+                    with open(r.file_path, "rb") as fh:
+                        data = fh.read()
+                except OSError:
+                    data = b""
+            filename = f"{r.title}.{r.file_type or 'txt'}"
+            payloads.append({"filename": filename, "data": data, "content": ""})
+            resources.append(r)
+        if payloads:
+            classify_and_create_uploads(db, teacher, payloads, existing_resources=resources)
+    except Exception:
+        pass
+    finally:
+        db.close()
+    try:
+        from app.services import approval_process_service
+        approval_process_service.auto_review_resources(list(resource_ids), teacher_id)
+    except Exception:
+        pass
+
+
+def submit_upload_processing(resource_ids: list[str], teacher_id: str) -> None:
+    ids = [rid for rid in (resource_ids or []) if rid]
+    if ids:
+        _UPLOAD_POOL.submit(_process_uploaded_resources, ids, teacher_id)
 
 
 def classify_and_create_uploads(db: Session, teacher: User, files: list[dict],

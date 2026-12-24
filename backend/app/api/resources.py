@@ -97,6 +97,23 @@ def upload_resource(
         try:
             for p in payloads:
                 placeholders.append(resource_service.create_pending_upload(db, user, p["filename"], p["data"]))
+        except Exception:
+            for r in placeholders:
+                try:
+                    resource_service.delete_resource(db, r.id)
+                except Exception:
+                    pass
+            raise
+        if get_settings().auto_ai_review:
+            # 分类和审批放到后台队列，上传接口先返回，退出教师端也不会丢队列里的文件
+            background_tasks.add_task(
+                upload_classifier_service.submit_upload_processing,
+                [r.id for r in placeholders],
+                user.id,
+            )
+            items = [resource_service.serialize_resource(db, r) for r in placeholders]
+            return ok({"items": items, "count": len(items)}, f"已提交 {len(items)} 个文件，正在识别课程并自动审批，请稍后在“我的上传记录”查看状态")
+        try:
             created = upload_classifier_service.classify_and_create_uploads(
                 db, user, payloads, existing_resources=placeholders,
             )
@@ -108,7 +125,6 @@ def upload_resource(
                     pass
             raise
         items = [resource_service.serialize_resource(db, r) for r in created]
-        schedule_auto_review(created)
         return ok({"items": items, "count": len(items)}, f"已提交 {len(items)} 个文件，正在自动审批与处理，请稍后在“我的上传记录”查看状态")
 
     if len(uploads) > 1:
